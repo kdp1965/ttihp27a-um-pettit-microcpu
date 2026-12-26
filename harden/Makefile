@@ -30,6 +30,11 @@ harden:
 synth:
 	$(NIX_RUN) "python3 configure.py $(CONF) && $(FLOW) --to Yosys.Synthesis config_merged.json"
 
+# The same flow through flow.py (Classic plus the project's Tile.PlacementBlockages
+# step, a no-op unless the overlay sets HARD_PLACEMENT_BLOCKAGES)
+hardenpy:
+	$(NIX_RUN) "python3 configure.py $(CONF) && python3 flow.py $(if $(TO),--to=$(TO),) $(TAG)"
+
 RUN ?=
 status:
 	python3 status.py $(RUN)
@@ -37,7 +42,7 @@ status:
 clean:
 	rm -rf runs config_merged.json
 
-.PHONY: harden synth status clean
+.PHONY: harden hardenpy synth status clean
 
 # The shuttle's own flow and its precheck.  Needs tt (a symlink to a checkout of
 # tt-support-tools main with micro tile support) and TT_VENV (a venv with the tools'

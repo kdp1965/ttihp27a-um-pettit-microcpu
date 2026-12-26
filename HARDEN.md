@@ -299,3 +299,94 @@ smallest of the three. The wiring is where it shows: Metal2 77% at global routin
 two draws. 10.8 mm of wire against 8.9.
 
 `make promote RUN=runs/r6`: local_build/ is r6, and the precheck on it passed.
+
+## The Metal2 power stripes in the margins (2026-12-26)
+
+Ken: what if the Metal2 power pins sat at the far left and right of the tile, in the margins,
+with the Metal1 rails extended to meet them there and the cell keepout kept? Would the
+original designs fit? Uri to be asked whether it is allowed.
+
+What the tile actually is. The template DEF has no power pins at all: the die, 16 rows of 168
+sites from x 2.88 to 83.52, the tracks and the 18 Metal3 signal pins. The Metal2 stripe pairs
+are pdngen's, from the tools' micro tile variables (`PDN_VWIDTH` 1.2, `PDN_VSPACING` 0.72,
+`PDN_VOFFSET` 0.96, `PDN_VPITCH` 76.8: pdngen's offset is to the stripe's centre), at x
+3.24-4.44 / 5.16-6.36 and 80.04-81.24 / 81.96-83.16, inside the rows; tt-support-tools' tech.py
+says why ("one pair of Metal2 stripes at each end of the core ties the Metal1 rails together:
+standard cells cannot be placed under them") and how the container feeds a micro tile: through
+its horizontal Metal3 straps alone, which the container's Metal4 stripes cross. The Metal2
+stripes are internal to the tile. The precheck requires the signal pins at the template's
+places, the power pins on Metal2 or Metal3, at least 1 um wide, inside the die and with a
+Metal3 port, and no shape outside the die: nothing about the margins (the r6 LEF's Metal2
+obstruction already reaches 0.375 um from the edge; the router uses them).
+
+How it is done. In LibreLane 3.1 the template is applied for its pins only (Odb.ApplyDEFTemplate,
+after the PDN); the rows come from `LEFT_MARGIN_MULT` / `RIGHT_MARGIN_MULT` 6 (sites of 0.48).
+So no DEF is edited: `harden/trials/trial_margin.json` sets the margins to 1 site, `PDN_VOFFSET`
+0.96, `PDN_VSPACING` 81.84, `PDN_VPITCH` 200 (one VPWR stripe at x 0.84-2.04 and one VGND at
+83.88-85.08, both on Metal2 tracks, instead of a pair at each end), and
+`HARD_PLACEMENT_BLOCKAGES` over x < 2.88 and x > 83.52. The blockages need one project step
+(`harden/flow.py`, Tile.PlacementBlockages, `make hardenpy`): LibreLane's `FP_OBSTRUCTIONS`
+cuts the rows, and the rails follow the rows; `PL_SOFT_OBSTRUCTIONS` does not bind the
+legalizer or the fillers. Checked at the PDN step: rails x 0.48-85.92 (17 of them), each tied
+to the one stripe of its net by a 1x3 Via1 array (a rail is fed from one end now: about 26 ohms
+of Metal1 end to end, nothing at these currents), the four Metal3 straps 0.48-85.92 with a Via2
+array onto each stripe, the two blockages in the block.
+
+| | the tile as published | margin stripes |
+|---|---|---|
+| rows / Metal1 rails | x 2.88-83.52 | x 0.48-85.92 |
+| Metal2 stripes | a VPWR + VGND pair at each end of the rows | one VPWR at 0.84-2.04, one VGND at 83.88-85.08 |
+| rail feed | both ends, 3 cuts each | one end, 3 cuts |
+| Metal3 straps (the power pins the container sees) | 2.88-83.52 | 0.48-85.92 |
+| cells | 152 of 168 columns (the 8 under each pair never hold a logic cell) | all 168, hard blockages on x < 2.88 and x > 83.52 |
+| usable core | 4413 um2 | 4877 um2 (+10.5%), and about 12 more Metal2 tracks in the core |
+
+Three hardens at once (`harden/trials/run_margin.sh`): m6 = the r6 design; mc1 = the MicroCPU
+as designed (four clocks a word, INCP / DECP, `trials/tt_um_pettit_microcpu_t.v` with ARST, AREA 1,
+density 96: 4614 um2 after the buffers and the clock tree on the first port, 105% of the old
+usable area); ma1 = the 16-bit ADPCM codec (the ADPCM repository, `trials/trial_margin16.json`:
+`trials/tt_um_pettit_adpcm_async.v`, AREA 0, density 94, `CTS_APPLY_NDR` none; its h2 could not
+legalize at 4436 um2 = 100.5% of the old usable area).
+
+| run | synthesized | after CTS (of 4877) | Metal2 / Metal3 at GRT | router | result |
+|---|---|---|---|---|---|
+| r6 (published, the old tile) | 3877 | 4191, 85.9% | 77.3% / 65.9% | 481 710 660 495 376 372 369 354 354 228 203 196 86 66 33 33 5 5 0 | clean; 10.8 mm; hold +0.060 fast |
+| m6: r6's design | 3906 | 4220, 86.5% | 50.4% / 48.7% | 183 209 201 143 26 24 24 0 | CLEAN: every signoff count 0; 7.8 mm of wire; hold +0.070 fast, +0.132 typ, +0.237 slow; setup +36.2 ns slow; every cell between x 2.88 and 83.52; precheck PASSED on its GDS; gate level 6 of 6 on its netlist |
+| m6b: r6's design, a stripe PAIR in each margin (`trials/trial_margin2.json`: 1.0 um stripes at 0.24 spacing, VPWR 0.28-1.28 + VGND 1.52-2.52 left, VPWR 83.66-84.66 + VGND 84.90-85.90 right, pitch 83.38: every rail fed at both ends again) | 3906 | 4220, 86.5% | 51.3% / 48.7% | 196 257 205 151 122 101 101 68 40 21 21 3 3 2 2 2 2 2 2 2 2 0 | CLEAN: every signoff count 0; 7.8 mm; hold +0.070 fast; setup +36.2 ns. For the IR-drop question (below); not the recipe |
+| ma1: the 16-bit ADPCM | 4235 | 4623, 94.8% | 44.3% / 37.5% | 86 119 85 6 0 | CLEAN at the first draw: every signoff count 0; hold +0.059 fast, +0.114 typ, +0.207 slow; setup +22.1 ns; precheck PASSED on its GDS; every cell between x 2.88 and 83.52 |
+| mc1: the MicroCPU as designed, density 96 | 4148 | 4632, 95.0% | 73.7% / 63.6% | 434 683 638 449 417 417 327 269 269 268 248 133 117 112 82 82 59 59 59 41 41 27 x6 23 23 20 20 20 19 19 19 18 x11 | frozen at 18 (16 Metal2 shorts, 2 spacing) from iteration 36, 3 min an iteration by then; killed at 46, moot once mc2 closed |
+| mc2: the same, density 94 (`trials/trial_margin_orig_mc2.json`) | 4148 | 4638, 95.1% | 65.9% / 63.0% | 288 297 331 248 175 172 170 112 93 85 57 28 28 0 | CLEAN: every signoff count 0; 9.8 mm; hold +0.072 fast, +0.133 typ, +0.238 slow; setup +13.3 ns slow (the four-clock design's 50 ns paths); IR drop 230 uV worst; precheck PASSED on its GDS; every cell between x 2.88 and 83.52. Not gate-level simulated: the bench is the eight-clock design's now (the four-clock bench is at 538e116) |
+| mc3: the same, density 92 | - | - | 65.9% / 63.0% | - | killed: GPL-0302 raised 92 and 94 to the same minimum, the same placement as mc2 to the digit |
+
+IR drop (Ken's worry about a rail fed from one end), from the flow's static analysis
+(OpenROAD.IRDropReport, `ir__drop__worst` / `ir__drop__avg` in metrics.json):
+
+| run | rail feed | power | worst drop | average |
+|---|---|---|---|---|
+| r6 (template tile) | both ends, 3 Via1 cuts each | 91 uW | 54 uV | 36 uV |
+| m6 (one stripe per margin) | one end, 3 cuts | 88 uW | 117 uV | 76 uV |
+| m6b (a pair per margin) | both ends, 2 cuts each | 88 uW | 77 uV | 49 uV |
+| ADPCM r3 (template tile) | both ends | 128 uW | 70 uV | 54 uV |
+| ADPCM ma1 (one stripe per margin) | one end | 143 uW | 209 uV | 118 uV |
+
+A rail is 0.44 um of Metal1 at 0.135 ohm/sq, 85 um long: 26 ohms end to end plus 7 for its
+three Via1 cuts, with about 100 uA spread over 17 rails. Twice the drop, 0.2 mV below 1.2 V
+at the worst point, against a slow corner at 1.08 V; a clock edge's transient, even with the
+whole cycle's switched charge pulled through one rail's far end in 0.2 ns, is 40 mV once, a
+few mV spread over the rails and the decaps. Electromigration: 1 mA per um of Metal1 width
+(0.44 mA for a rail) and 0.4 mA per Via1 cut, against microamps. Ken: a hundred-ish
+microvolts is fine; the single stripe per margin stays the recipe.
+
+So all three fit. The r6 design routes with a third less Metal2 and in 8 iterations instead
+of 19; the 16-bit ADPCM, which never legalized on the template tile, hardens clean at the
+first draw; the MicroCPU as designed (four clocks a word, INCP / DECP, the flags on the pins,
+nothing taken out), 105% of the template tile's usable area, hardens clean on the second draw
+at 95% of the new one, where the old tile was a coin flip at 97%. Nothing is promoted: the
+published r6 stays on the template tile until Uri says whether metal in the margins is
+allowed. Ken is asking him. The two questions: whether Metal1 rails to 0.48 um and Metal2
+stripes to 0.84 um from the tile edge are acceptable to the container (the template keeps the
+margins empty of cells, but the r6 LEF's Metal2 obstruction already reaches 0.375 um from the
+edge, so the router has used them all along), and whether a tile whose rows and power stripes
+differ from the template is accepted when the precheck passes (it does, on every run above).
+If it is, the eight-clock protocol was still the right call for the host (the idle phases make
+the host trivial), but the ADPCM could go back to 16 bits.

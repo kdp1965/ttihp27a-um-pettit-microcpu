@@ -4,7 +4,7 @@
 #   utilization, any legalization failure, the detailed router's trail, metrics.py
 for t in "$@"; do
   echo "===== $t ====="
-  grep -h "^$t exit" ../harden-h*.done 2>/dev/null
+  grep -h "^$t exit" ../harden-*.done 2>/dev/null
   echo "GRT: $(grep -h 'Metal[23]  *[0-9]* *[0-9]* *[0-9.]*%' ../harden-$t.log | head -2 | awk '{printf "%s %s  ", $1, $4}')"
   grep -h 'design__instance__area__stdcell\|design__instance__utilization"' runs/$t/*resizertimingpostcts*/or_metrics_out.json 2>/dev/null | head -2 | tr -d '\t'
   grep -B1 -A3 "check failed" ../harden-$t.log | head -8
