@@ -248,6 +248,8 @@ module tt_um_pettit_microcpu (
 
 `ifdef NO_LOWLAST
   wire [7:0] low = pc[7:0];                                    // trial: no phase-3 low view
+`elsif NO_AVIEW
+  wire [7:0] low = last ? {pc[7:4], ins, pc[11]} : pc[7:0];    // trial: PC[11:8] at phase 3, no A view ([7:4] unspecified)
 `else
   wire [7:0] low = last ? {a_next, ins, pc[11]} : pc[7:0];
 `endif
@@ -260,6 +262,12 @@ module tt_um_pettit_microcpu (
 `endif
 `ifdef NO_CLKMUX
   assign uo_out = high;                                       // trial: no low half
+`elsif NO_CLKDATA
+  // trial: the clock is not a data input, one view a phase: phase 0 PC[7:0] (the whole clock, not
+  // its low half), phases 1 and 2 {R1, R0} as they rotate (the host un-rotates them), phase 3
+  // [5] = Z and [4] = C as they will be, [3:0] = PC[11:8] of the next instruction.  No A or {R3, R2} view.
+  assign uo_out = first ? pc[7:0] :
+                  last  ? {r1[3:2], z_next, c_next, ins, pc[11]} : {r1, r0};
 `else
   assign uo_out = clk ? high : low;
 `endif

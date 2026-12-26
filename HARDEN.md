@@ -99,3 +99,47 @@ with delay nets, which then show up among the violations. The output protocol is
 whose removal cuts both budgets at once (about 200 um2 of clock buffers and one of the two clock
 trees); the 8-bit PC (option 2) cuts cells and the address bus. Neither alone is measured to
 route; the two together, or the full 1x1 tile, are the choices left.
+
+## The output protocol, measured (2026-12-26)
+
+Ken asked whether "the output protocol" meant the IN opcode or the A and {R3, R2} debug views,
+and to try the latter with the 12-bit PC kept. What costs is neither: it is
+`assign uo_out = clk ? high : low`, the clock as the select of the eight output muxes, which CTS
+turns into a second clock tree (9 buffers, delay nets; 332 um2 of clock buffers against the
+ADPCM's 131) whose wiring sat among the frozen violations. Two readings, each with and without
+INCP / DECP (`trials/trial_v*.json`, knobs `NO_PH1 NO_AVIEW` and `NO_CLKDATA` in the trial RTL):
+
+| variant | INCP / DECP | synthesized um2 |
+|---|---|---|
+| p92 (the views kept, for reference) | no | 3806 |
+| v1: A and {R3, R2} views dropped, the clock mux kept for PC[7:0] / PC[11:8] | no | 3678 |
+| v2: clock-free output, one view a phase | no | 3598 |
+| v3: as v1 | yes | 4062 |
+| v4: as v2 | yes | 3939 |
+
+The clock-free output (`NO_CLKDATA`): phase 0 shows PC[7:0] for the whole clock (not its low
+half), phases 1 and 2 {R1, R0} as they rotate (the host un-rotates them), phase 3 [5] = Z,
+[4] = C and [3:0] = PC[11:8] of the next instruction; no A or {R3, R2} view. The host gets a full
+clock to fetch instead of half a one; the PIO program in host/microcpu_host.py, the model and the
+datasheet change, the pins do not.
+
+Hardened (density 92, `DRT_OPT_ITERS` 32 so a failure costs an hour, `trials/trial_h_*.json`,
+`trials/summarize.sh` for the numbers):
+
+| run | after CTS | Metal2 / Metal3 at GRT | wire | router |
+|---|---|---|---|---|
+| h_v2 (v2) | 3837 um2, 78.7%, clock tree 131 um2 | 60.2% / - | 8.1 mm | 285 -> 14 in 30 iterations, frozen at 14: 12 Metal2 spacing + 2 shorts, 11 of them against `clknet_0_clk`, the clock trunk, at three spots in the middle of the tile; 26 Magic DRC, 2 LVS; hold +0.061, setup +26.3 |
+| h_v2n (v2, `CTS_APPLY_NDR` none) | 3837 um2, 78.7% | 56.0% / 50.1% | 7.9 mm | 247 212 242 158 140 130 95 9 9 0: CLEAN. Route DRC 0, Magic 0, LVS 0, antenna 0, slew 0; hold +0.055, setup +26.3 |
+
+The clock trunk carries CTS's non-default rule (`CTS_NDR_0`: Metal2 width 200, spacing 560,
+LibreLane's `CTS_APPLY_NDR` default "half"), a fat, widely spaced net across a tile with one
+vertical routing layer; the ADPCM r3 carried the same rule and happened to route round it. With
+the rule off the same placement closed in ten iterations. At 50 ns a clock the rule buys nothing
+here.
+
+So the MicroCPU fits this tile without INCP / DECP and with the clock out of the data path:
+3837 um2 after CTS is 87% of the usable area, 200 um2 inside the robust budget, and the wiring
+(Metal2 56%) is lighter than the ADPCM's. h_v4 (INCP / DECP kept, clock-free) reached 83% of
+Metal2 with overflow at global routing, h_v1 (Ken's reading, the clock mux kept) 79%: their
+routers are running as this is written, with two more draws of v2 at density 90 and 94 with the
+rule on.
