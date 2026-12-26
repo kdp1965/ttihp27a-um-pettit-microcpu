@@ -29,3 +29,4 @@ harden/precheck_tmp/
 src/config_merged.json
 *.done
 ttharden.log
+precheck-wokwi.log

@@ -240,3 +240,9 @@ ported: its state machines are timed to the four-clock protocol; the port is ske
 docstring (the table indexed by {PC[7:0], PC[11:8]}, `out(pc)` dispatch to fit 32 instructions)
 and needs the board to tune. `host/fpga_test.py` runs Cpu only. Neither has run on hardware
 since the protocol change.
+
+The shuttle's own flow (`make ttharden`: tt_tool.py on the committed `src/config.json`, runs/wokwi)
+reproduced r5 to the digit: 4128 um2, 84.6%, the router 245 261 286 112 7 7 0, hold +0.070, every
+count 0. So the GitHub runner's harden should close on the same draw, as the ADPCM's did not
+at 88%: this design is 3.6 points lighter and its wiring 6 points lighter on Metal2, with the
+clock rule off. The precheck on that build (`make precheck RUN=../runs/wokwi`): PASSED.
