@@ -199,6 +199,8 @@ module tt_um_pettit_microcpu (
 `endif
 `ifdef NO_JMP
   wire is_jmp = 1'b0;                                          // trial: no JMP
+`elsif NO_PAIR
+  wire is_jmp = (op == 4'hF);                                  // the sky130 ISA: every F is a jump
 `else
   wire is_jmp = (op == 4'hF) & ~n[3];
 `endif

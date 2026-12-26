@@ -63,3 +63,39 @@ it is still at 89% of the core at CTS, where the ADPCM was a coin flip at 88%. A
 have to go for a reliable harden, and no single feature is that big: an instruction-set or
 host-protocol decision, not a flow one. The fanout buffers and most of the clock tree are fixed
 costs of the library and of the output mux on the clock level.
+
+## Without INCP / DECP, through the whole flow (2026-12-26)
+
+Ken asked for the smallest ISA change first: drop INCP / DECP only (every F opcode a jump again,
+as on the sky130 chip), async reset on every flop, `SYNTH_STRATEGY AREA 1`, and six placement
+draws through the full flow: `PL_TARGET_DENSITY_PCT` 92 / 94 / 96 / 98 with routability-driven
+placement, 92 / 96 without (`trials/trial_p*.json`, `trial_pn*.json`). Synthesis: 3806.6 um2,
+227 cells, 237 nets, 860 pins; the placer's pin-density adjust is 420 um2 here (313 on the
+ADPCM), so global placement sees 86.7%.
+
+| run | density | CTS | router |
+|---|---|---|---|
+| p92 | 92 | 4287 um2, 87.9%, legal | 64 iterations, 4 h 37 min: 782 -> 300 (iteration 46) -> 214 from iteration 61; final 214 route DRC (109 Metal2 spacing, 105 shorts; 150 on Metal2, 64 on Metal3), 229 Magic DRC, 42 LVS; hold +0.070, setup +13.0 |
+| p94 | 94 | DPL-0033 (`delaybuf_0_clk` on a blocked layer) | - |
+| p96 | 96 | 4264 um2, 87.4%, legal | 346 -> 214 at iteration 57 and frozen there; stopped at iteration 59 after 3 h 20 min |
+| p98, pn92, pn96 | | not run: stopped, see below | |
+
+The cells fit now (97% of the usable area, legal in two draws of three), and the wiring does not.
+The global router's final report on p92 used 85.0% of Metal2 and 68.6% of Metal3 for 17.2 mm of
+wire; the ADPCM r3, the same cell area on the same tile, used 68.1% / 53.0% for 13.2 mm and the
+detailed router closed in 13 iterations (262 -> 0). Here the router's count fell from 300 to 214
+over fifteen iterations and then stopped moving; 160 of the 214 violations sit in rows 14 to 17
+at x 50 to 70 um, the upper right quadrant, on the busiest nets: `ui_in[7]` (43), the register
+clock tree `clknet_0_clk_regs` (30), `r2[0]` (28) and the second clock tree's `delaynet_4_clk`
+(19) and `delaynet_3_clk` (12). The same 214 on two different placements says the wiring, not the
+draw, is the limit: p98, pn92 and pn96 could only repeat it, so the loop was stopped.
+
+What this tile offers a design is therefore two budgets, and the CPU breaks the second: about
+4000 um2 of cells after CTS, and a wiring density near the ADPCM's (two routing layers, 68% of
+Metal2 at global routing). A CPU has more pins per cell than a codec (3.8 against 3.6) and its
+operand buses and the instruction input cross the tile; its clock tree is 332 um2 against the
+ADPCM's 131 because the 16 output muxes take `clk` as data and CTS builds them a second tree
+with delay nets, which then show up among the violations. The output protocol is the one feature
+whose removal cuts both budgets at once (about 200 um2 of clock buffers and one of the two clock
+trees); the 8-bit PC (option 2) cuts cells and the address bus. Neither alone is measured to
+route; the two together, or the full 1x1 tile, are the choices left.
