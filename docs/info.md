@@ -3,11 +3,11 @@
 ![](block_diagram.png)
 
 MicroCPU is a bit-serial 4-bit accumulator CPU that fits in an IHP sg13cmos5l 'micro' tile. It
-is the CPU of the sky130 chip of ttsky26e, with the same instruction set; the gf180mcu one of
-ttgf26e added `INCP` and `DECP`, which this tile has no room for. A micro tile has only a clock,
-a reset, eight inputs and eight outputs, so the program is kept outside the chip: a host (the
-RP2040 on the demo board) reads the program counter from `uo_out` and presents the word at that
-address on `ui_in`.
+is the CPU of the sky130 chip of ttsky26e and the gf180mcu chip of ttgf26e, with the latter's
+instruction set (`INCP` and `DECP` included), on a bus redone for this tile. A micro tile has
+only a clock, a reset, eight inputs and eight outputs, so the program is kept outside the chip:
+a host (the RP2040 on the demo board) reads the program counter from `uo_out` and presents the
+word at that address on `ui_in`.
 
 The CPU has a 4-bit accumulator A, four 4-bit registers R0 to R3, a carry flag C, a zero flag
 Z and a 12-bit program counter (PC), a 4096-word address space. The host also keeps the
@@ -19,7 +19,8 @@ bit first, and four idle ones in which the host reads the result. Every register
 bit per clock and the PC three, so after the eight they are back in place. Because nothing ever
 has to hold still, no flip-flop needs a hold multiplexer, and the ALU is one bit wide; that is
 what makes it fit. A 3-bit phase counter numbers the clocks 0 to 7; it is 0 after reset. In
-phases 4 to 7 nothing is written and the PC only rotates.
+phases 4 to 7 nothing is written and the PC only rotates, except that `INCP` and `DECP` use
+them to step the second register of their pair.
 
 Reset clears everything: the PC, the phase, the jump state, the registers and the flags.
 
@@ -34,15 +35,20 @@ phase (phase 4 is the fifth clock):
 | 5     | `[7:4]` = A, `[3:0]` = PC[11:8] of the next instruction |
 | 6     | `[7:4]` = R1, `[3:0]` = R0                            |
 | 7     | `[7:4]` = R3, `[3:0]` = R2                            |
+| 0 to 3 | `[1]` = Z, `[0]` = C, the rest 0                     |
 
-In phases 0 to 3 it shows the same four things part-way through the instruction. The flags
-are not on the pins.
+In phase 0 the flags are those left by the previous instruction; in phases 1 to 3 they are
+part-way through the current one. The one exception to "final": after `INCP` or `DECP` the
+pair's high register is still stepping while phase 6 or 7 is read (the nibble shown is its new
+low bits and old high bits), so a host steps that pair itself; everything is in place again by
+the next word.
 
 ### Instructions
 
 An instruction is a 4-bit opcode in `ui_in[7:4]` and a 4-bit operand `n` in `ui_in[3:0]`,
-held for the four working clocks (the chip does not look at `ui_in` in the idle four). For the
-register instructions the operand is a 2-bit function and a 2-bit register number `rr`.
+held for the eight clocks (`INCP` and `DECP` are decoded in the idle ones too, so the next
+word must not come early). For the register instructions the operand is a 2-bit function and a
+2-bit register number `rr`.
 
 | Opcode | n      | Instruction | Operation                    | Flags |
 |--------|--------|-------------|------------------------------|-------|
@@ -81,10 +87,14 @@ register instructions the operand is a 2-bit function and a 2-bit register numbe
 | F      | 0101   | CALL        | the same, and the host keeps the return address |  |
 | F      | 0110   | RET         | PC = the address the host kept last |  |
 | F      | 0111   | JPX         | PC = A:R1:R0                 |       |
+| F      | 10p0   | INCP p      | R1:R0 (p = 0) or R3:R2 (p = 1) + 1, as 8 bits | Z |
+| F      | 11p0   | DECP p      | R1:R0 or R3:R2 - 1           | Z     |
 
-Opcode F is a two-word jump for every operand; bit 3 of the operand is ignored, so F8 to FF
-repeat F0 to F7. An 8-bit step of a register pair, which the gf180mcu chip's `INCP` and `DECP`
-did in one word, is `INC R0`, `BNZ`, `INC R1` here (`test/ptr.asm`).
+F0 to F7 are two-word jumps. `INCP` and `DECP` step a register pair as one 8-bit number: the
+low register in the four working clocks, as `INC` and `DEC` do, and the high one, with the
+carry, in the four idle ones; Z is of all 8 bits, C is left alone, and bit 0 of the operand is
+ignored. (On the sky130 chip every F is a jump; a program without `INCP` and `DECP` runs on
+all three chips, `test/ptr.asm` steps its pairs with `INC`, `BNZ`, `INC`.)
 
 C is the carry out of an addition and the bit shifted out by a shift. After a subtraction or
 a compare it is set when there was no borrow, so `CPI n` then `BC` branches when A >= n.
@@ -146,11 +156,12 @@ For the address after `RET` or `JPX`, present the kept address or A:R1:R0.
 `test/fib.asm` computes the 8-bit Fibonacci numbers in R1:R0 and halts with 233.
 `test/mem.asm` fills 32 nibbles of memory, reads them back, and puts their sum on output
 ports 0 and 1. `test/ptr.asm` writes 40 nibbles through an 8-bit pointer stepped across the
-rows with a carry, counted by an 8-bit count. `test/call.asm` calls subroutines two deep,
-copies memory through the second pointer and takes a computed jump. The cocotb bench in
-`test/` is such a host: it runs those programs and 30000 random words, and checks the PC, A
-and every register against the reference model after every word, and the flags inside the
-chip. `tools/microcpu.py` has the same host as a Python class. `host/microcpu_host.py` is the
+rows with a carry, counted by an 8-bit count; `test/pair.asm` does the same with `INCP` and
+`DECP`. `test/call.asm` calls subroutines two deep, copies memory through the second pointer
+and takes a computed jump. The cocotb bench in `test/` is such a host: it runs those programs
+and 30000 random words, and checks the PC, A, every register and the flags against the
+reference model after every word. `tools/microcpu.py` has the same host as a Python class.
+`host/microcpu_host.py` is the
 host for the demo board's RP2 in MicroPython, with the eight clocks of a word done by one PIO
 state machine; `host/fpga_test.py` runs the same tests with it on the FPGA breakout or the chip.
 

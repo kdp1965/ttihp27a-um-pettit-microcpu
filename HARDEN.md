@@ -250,3 +250,52 @@ clock rule off. The precheck on that build (`make precheck RUN=../runs/wokwi`): 
 Ken: "Create the GitHub repo and push it as a local harden." The `gds` workflow is the ADPCM's
 `custom_gds` one: it publishes `local_build/` (r5: gds, lef, the unpowered netlist for the
 gate-level test) and prechecks it, rather than hardening again on the runner.
+
+## INCP / DECP and the flags, back in (2026-12-26)
+
+Ken: "it doesn't hurt to try ... Let's try adding both of those in. If both don't fit, we can
+then try two parallel runs adding each one individually."
+
+Neither had been tried on the eight-clock design. INCP / DECP the gf180mcu way (a second
+bit-serial half adder for the high register) is out on cells alone: +341 um2 at synthesis
+measured on the four-clock variants, 102% of the usable area on r5. But the eight-clock design
+has four idle adder slots: INCP / DECP step the pair's low register in the working clocks, as
+INC / DEC do, and the high one in the idle clocks through the same adder, with the carry held
+in `k` across phase 3. In the RTL that is `is_pi = (op == F) & n[3]`, `run = ~pend & (~idle |
+is_pi)`, `rs = is_pi ? {n[1], idle} : n[1:0]`, `is_pi` in `is_inc` and `is_alu`, and `is_jmp`
+excluding it; Z accumulates over the eight bits by itself, C is untouched, n[0] is ignored
+(F9 = F8). The price on the protocol: in phase 6 or 7 the host reads the high register two or
+three bits into its step (its new low bits with its old high bits), so after INCP / DECP a host
+steps that pair itself (two lines in Cpu's loop), and `ui_in` must hold the word for the eight
+clocks, since the chip decodes it in the idle ones too.
+
+The flags are a fifth view: `uo_out = idle ? view : {6'b0, z, c}`. Z and C hold the previous
+instruction's result from the phase 3 edge to the phase 0 edge of the next word, so in phase 0
+(read before edge 1, as the other views are) the flags are those left by the instruction just
+read out; in phases 1 to 3 they are part-way. The host does not read them (a fifth byte does
+not fit the FIFO word); the bench does, and checks them on the pins at gate level now instead
+of inside the RTL.
+
+The bench found one hole: it drives the complement of a jump's address word in the idle phases
+to prove the chip ignores them, and the complement of 0x800 is 0xFF, DECP R2, which stepped R3.
+The jump state was cleared at phase 3; it is now set or cleared at the edge ending phase 7
+(`if (ph == 7) pend <= ~pend & is_jmp`), so an address word's idle phases write nothing whatever
+`ui_in` shows. One cell. With that the bench passes 6 of 6 at RTL (test_pair added: ptr.asm
+with INCP / DECP; the random test covers F8..FF as pair ops).
+
+Three hardens in parallel, `src/config.json` alone (the trials `harden/trials/
+tt_um_pettit_microcpu_{f,p}.v` are the design with one feature taken out):
+
+| run | synthesized | after CTS | Metal2 / Metal3 at GRT | router | result |
+|---|---|---|---|---|---|
+| r5 (published) | 3835 | 4128, 84.6% | 62.1% / 54.3% | 245 261 286 112 7 7 0 | clean |
+| r6: INCP / DECP + flags | 3877 | 4191, 85.9% | 77.3% / 65.9% | 481 710 660 495 376 372 369 354 354 228 203 196 86 66 33 33 5 5 0 | CLEAN: every signoff count 0; hold +0.060 fast, +0.117 typ, +0.213 slow; setup +35.6 ns slow; gate level 6 of 6 |
+| r6f: flags only | 3918 | 4233 | 79.1% / 70.7% | 613 888 1062 805 592 588 586 534 472 401 349 320 250 246 221 167 167, then a second series after antenna repair from 678 | see below |
+| r6p: INCP / DECP only | 3915 | - | - | - | detailed placement failed: DPL-0010, two cells "would short pins to power via metal when mirrored" (the legalizer's coin flip, the ADPCM runner's failure) |
+
+Synthesis noise (ABC's area mapping) swamps the features: the design with both is the
+smallest of the three. The wiring is where it shows: Metal2 77% at global routing against
+62% for r5, which the router still closed in 19 iterations; r5 at 62% took 7 and 29 on its
+two draws. 10.8 mm of wire against 8.9.
+
+`make promote RUN=runs/r6`: local_build/ is r6, and the precheck on it passed.

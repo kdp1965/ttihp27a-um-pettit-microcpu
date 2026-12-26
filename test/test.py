@@ -1,11 +1,13 @@
 # SPDX-FileCopyrightText: © 2026 Ken Pettit
 # SPDX-License-Identifier: Apache-2.0
 """The bench is the host.  For every word (eight clocks) it presents the
-instruction, or a JMP's address three bits a clock, in the four working
-clocks, and in the four idle ones reads from uo_out what the chip shows a
-host: PC[7:0], then A and PC[11:8], then {R1, R0}, then {R3, R2}.  All are
-checked against tools/microcpu.py after every word, and in RTL simulation the
-flags inside the chip too.
+instruction (held for the eight), or a JMP's address three bits a clock in
+the four working clocks, and in the four idle ones reads from uo_out what the
+chip shows a host: PC[7:0], then A and PC[11:8], then {R1, R0}, then {R3, R2};
+in the next word's phase 0, the flags.  All are checked against
+tools/microcpu.py after every word.  After INCP or DECP the pair's high
+register is read part-way (its new low bits, old high bits): that too is
+checked, and the bench, as a host must, steps the pair itself.
 
   - random words (STEPS from the environment, default 30000), with a reset
     now and then;
@@ -14,7 +16,8 @@ flags inside the chip too.
     that memory and the ports from what it reads on the pins (class Host);
   - test/call.asm: CALL, RET, JPX and stores through {R3, R2};
   - test/ptr.asm: an 8-bit pointer and an 8-bit count in register pairs,
-    stepped with INC / DEC and a carry, over 40 cells.
+    stepped with INC / DEC and a carry, over 40 cells;
+  - test/pair.asm: the same with INCP and DECP.
 """
 import os
 import random
@@ -28,7 +31,6 @@ sys.path.insert(0, os.path.join(HERE, "..", "tools"))
 from microcpu import Host, Model, assemble  # noqa: E402
 
 HALF = 10  # ns
-GL = os.environ.get("GATES") == "yes"       # the flags are read inside the chip, which the netlist does not offer
 
 
 async def reset(dut):
@@ -42,31 +44,34 @@ async def reset(dut):
 
 async def word(dut, m, w, what):
     """Eight clocks.  w: ui_in for an instruction, the 12-bit address after a JMP.  clk is low on entry and on exit.
-    Returns the A, {R1, R0} and {R3, R2} read in the idle phases."""
+    Returns the A, {R1, R0} and {R3, R2} read in the idle phases (after INCP / DECP, the stepped pair as a host computes it)."""
     operand = m.pend
+    old = list(m.r)
     m.step(w)
+    pair = not operand and (w >> 4) == 0xF and (w & 8)      # INCP / DECP: the high register steps in the idle phases
     for ph in range(8):
-        # the word in the working clocks; in the idle ones the pins carry its complement, which the chip must ignore
-        dut.ui_in.value = (((w >> (3 * ph)) & 7) if operand else w) if ph < 4 else (~w & 0xFF)
+        # an instruction is held for the eight clocks; an address is three bits a clock, then its complement, which the chip must ignore
+        dut.ui_in.value = w if not operand else ((w >> (3 * ph)) & 7) if ph < 4 else (~w & 0xFF)
         await Timer(HALF, unit="ns")
         dut.clk.value = 1                       # the edge that ends phase ph
         await Timer(HALF, unit="ns")
         v = int(dut.uo_out.value)
         if ph == 3:                             # phase 4: PC[7:0] of the next word
             assert v == m.pc & 0xFF, "%s after %03x: PC[7:0] %02x, model PC %03x" % (what, w, v, m.pc)
-            if not GL:
-                z, c = int(dut.user_project.z.value), int(dut.user_project.c.value)
-                assert (z, c) == (m.z, m.c), "%s after %03x: Z C = %d %d, model %d %d" % (what, w, z, c, m.z, m.c)
         elif ph == 4:                           # phase 5: A and PC[11:8]
             assert v == (m.a << 4) | (m.pc >> 8), \
                 "%s after %03x: A %x PC[11:8] %x, model %x %x" % (what, w, v >> 4, v & 15, m.a, m.pc >> 8)
             a = v >> 4
-        elif ph == 5:                           # phase 6: {R1, R0}
-            assert v == m.port, "%s after %03x: {R1, R0} %02x, model %02x" % (what, w, v, m.port)
-            port = v
-        elif ph == 6:                           # phase 7: {R3, R2}
-            assert v == m.port2, "%s after %03x: {R3, R2} %02x, model %02x" % (what, w, v, m.port2)
-            port2 = v
+        elif ph == 5:                           # phase 6: {R1, R0}; after INCP / DECP R0, R1 with two of its four bits stepped
+            want = m.port if not pair or w & 2 else (((old[1] & 0xC) | (m.r[1] & 0x3)) << 4) | m.r[0]
+            assert v == want, "%s after %03x: {R1, R0} %02x, expected %02x" % (what, w, v, want)
+            port = m.port
+        elif ph == 6:                           # phase 7: {R3, R2}; after INCP / DECP R2, R3 with three bits stepped
+            want = m.port2 if not pair or not w & 2 else (((old[3] & 0x8) | (m.r[3] & 0x7)) << 4) | m.r[2]
+            assert v == want, "%s after %03x: {R3, R2} %02x, expected %02x" % (what, w, v, want)
+            port2 = m.port2
+        elif ph == 7:                           # phase 0 of the next word: the flags
+            assert v == (m.z << 1) | m.c, "%s after %03x: flags %02x, model Z %d C %d" % (what, w, v, m.z, m.c)
         dut.clk.value = 0
     await Timer(1, unit="ns")
     return a, port, port2
@@ -97,7 +102,7 @@ async def test_random(dut):
             await reset(dut)
             m.reset()
     assert len(seen) == 256, "only %d of 256 instructions were tried" % len(seen)
-    dut._log.info("%d random words, all 256 instructions, %d jumps taken and %d not: PC, A and every register equal to the model after each", steps, jumps[1], jumps[0])
+    dut._log.info("%d random words, all 256 instructions, %d jumps taken and %d not: PC, A, every register and the flags equal to the model after each", steps, jumps[1], jumps[0])
 
 
 async def program(dut, name, limit=3000):
@@ -153,3 +158,14 @@ async def test_pointer(dut):
     assert m.port == 0x32 and m.port2 == 0, "pointer %02x, count %02x" % (m.port, m.port2)
     assert host.out[4] == 0xA and host.out[5] == 0x5, "output ports 4 and 5: %x %x" % (host.out[4], host.out[5])
     dut._log.info("halted after %d words: 40 cells from 0x0A written through an 8-bit pointer, counted by an 8-bit count", n)
+
+
+@cocotb.test()
+async def test_pair(dut):
+    """pair.asm: ptr.asm's 40 cells with the pointer stepped by INCP and the count by DECP, whose Z is of all 8 bits."""
+    n, m, host = await program(dut, "pair.asm")
+    want = [((k & 15) + (k >> 4)) & 15 if 0x0A <= k < 0x32 else 0 for k in range(256)]
+    assert host.mem == want, "memory %s" % host.mem[:0x40]
+    assert m.port == 0x32 and m.port2 == 0, "pointer %02x, count %02x" % (m.port, m.port2)
+    assert host.out[4] == 0xA and host.out[5] == 0x5, "output ports 4 and 5: %x %x" % (host.out[4], host.out[5])
+    dut._log.info("halted after %d words: 40 cells written through a pointer stepped by INCP, counted down by DECP", n)

@@ -13,6 +13,11 @@ clocks, as one word:
     bits 23:16  phase 6   R1 in [7:4], R0 in [3:0]
     bits 31:24  phase 7   R3 in [7:4], R2 in [3:0]
 
+(The flags, which the chip shows in phase 0 of the next word, are not read: the
+host has no use for them, and a fifth byte would not fit the FIFO word.)  After
+INCP or DECP the pair's high register is still stepping while phase 6 or 7 is
+read, so the loop steps that pair itself and ignores what the chip shows for it.
+
     from ttboard.boot.demoboard_detect import DemoboardDetect
     from ttboard.demoboard import DemoBoard
     from ttboard.mode import RPMode
@@ -34,10 +39,10 @@ no STN: nothing in it reads {R3, R2}.)
     fast.load("/fib.rom")
     print(fast.run())
 
-This is the IHP chip (ttihp27a): eight clocks a word, no INCP / DECP (opcode F
-is always a jump with an address word after it), and reset clears every
-register.  The sky130 and gf180mcu chips have a four-clock protocol with the
-clock as a data select; their host is in their repositories.
+This is the IHP chip (ttihp27a): eight clocks a word, with the gf180mcu chip's
+INCP / DECP (F0..F7 are the jumps, with an address word after them), and reset
+clears every register.  The sky130 and gf180mcu chips have a four-clock
+protocol with the clock as a data select; their host is in their repositories.
 """
 import gc
 import time
@@ -191,7 +196,17 @@ def _loop(rom, n: int, mem, out, inp, stack, limit: int, st):
             pass
         x = rxf[0]
         npc = (x & 0xFF) | (((x >> 8) & 15) << 8)
-        a = (x >> 12) & 15; r = (x >> 16) & 0xFF; r32 = (x >> 24) & 0xFF
+        a = (x >> 12) & 15
+        if pend == 0 and (ui >> 4) == 0xF and (ui & 8):     # INCP / DECP: the high register is read part-way; step the pair here
+            d = 1
+            if ui & 4:
+                d = 255
+            if ui & 2:
+                r32 = (r32 + d) & 0xFF; r = (x >> 16) & 0xFF
+            else:
+                r = (r + d) & 0xFF; r32 = (x >> 24) & 0xFF
+        else:
+            r = (x >> 16) & 0xFF; r32 = (x >> 24) & 0xFF
         halted = 0
         if pend:
             pend = 0
@@ -205,7 +220,7 @@ def _loop(rom, n: int, mem, out, inp, stack, limit: int, st):
                     o[(ui & 15) - 4] = a            # OUT
             if npc == pc:
                 halted = 1
-            if (ui >> 4) == 0xF:                    # a jump: its address comes next
+            if (ui >> 4) == 0xF and (ui & 8) == 0:  # a jump: its address comes next
                 pend = 1
         pc = npc
         if halted:
@@ -426,7 +441,7 @@ class FastCpu:
                     kind = TRAP; which = operand - 0xF4
                 operand = 0
             else:
-                w &= 0xFF; u = w * 0x01010101; operand = w if w >> 4 == 0xF else 0     # every F is a jump: an address word follows
+                w &= 0xFF; u = w * 0x01010101; operand = w if w >> 4 == 0xF and not w & 8 else 0     # F0..F7 are jumps: an address word follows
                 if w == 0xEF: kind = LDM
                 elif w == 0x9F: kind = STM
                 elif w >> 4 == 0xE or (w >> 4 == 9 and w & 15 >= 4): kind = TRAP

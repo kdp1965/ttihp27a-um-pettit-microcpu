@@ -22,7 +22,7 @@ jobs:
       # reproduced by the shuttle's own flow and prechecked is the one that is
       # submitted (HARDEN.md). The netlist is the unpowered one (final/nl), as
       # the tool publishes for IHP: the gate-level test compiles the cell models
-      # without power pins. local_build/ is the clean local run r5 (LibreLane
+      # without power pins. local_build/ is the clean local run r6 (LibreLane
       # 3.1.0rc1, the PDK version below); `make -C harden promote RUN=runs/<tag>`
       # refreshes it.
       - name: Create and publish the GDS artifact

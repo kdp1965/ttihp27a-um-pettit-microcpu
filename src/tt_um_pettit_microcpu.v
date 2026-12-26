@@ -12,10 +12,12 @@
  * result.  Every register rotates one bit a clock, and the PC three, so that
  * after the eight they are back in place; no flip-flop needs a hold mux.  The
  * phase counts the clocks 0..7 and is 0 after reset.  In phases 4..7 nothing
- * is written and the PC only rotates.
+ * is written and the PC only rotates, except for INCP and DECP, which use
+ * them to step the second register of the pair.
  *
- * ui_in: opcode in [7:4], operand n in [3:0], held for the first four clocks
- * (the chip does not look at it in the idle four).
+ * ui_in: opcode in [7:4], operand n in [3:0], held for the eight clocks (INCP
+ * and DECP are decoded in the idle ones too, so the next word must not come
+ * early).
  *
  *   0 LDI n   A = n                      8 LD  r   A = r           (n = 00rr)
  *   1 ADI n   A = A + n                    ST  r   r = A           (n = 01rr)
@@ -30,11 +32,15 @@
  *   7 AND r   A = A & r      (n = 00rr)  C BNZ n   the same if not Z
  *     OR  r   A = A | r      (n = 01rr)  D BC  n   the same if C
  *     XOR r   A = A ^ r      (n = 10rr)  E IN  n   A = ui_in[3:0]: see below
- *     CMP r   flags of A - r (n = 11rr)  F JMP n   PC = the next word, if condition n
+ *     CMP r   flags of A - r (n = 11rr)  F JMP n   PC = the next word, if condition n (n = 0xxx)
+ *                                          INCP p  {R1, R0} or {R3, R2} + 1     (n = 10p0)
+ *                                          DECP p  {R1, R0} or {R3, R2} - 1     (n = 11p0)
  *
- * This is the instruction set of the sky130 MicroCPU (ttsky26e).  The gf180mcu
- * one (ttgf26e) had INCP and DECP on the codes F8..FF; here, as there, every F
- * is a jump, and n[3] is ignored.
+ * This is the instruction set of the gf180mcu MicroCPU (ttgf26e): the sky130
+ * one (ttsky26e) without INCP and DECP, on which every F is a jump.  INCP and
+ * DECP step a register pair as one 8-bit number: the low register in the four
+ * working clocks, as INC and DEC do, and the high one, with the carry, in the
+ * four idle ones; Z is of all 8 bits, C is left alone, and n[0] is ignored.
  *
  * Opcode 9 with n = 4..15 does nothing in the chip.  Those twelve codes, and
  * IN, are how a program reaches the host, which sees A, the PC and every
@@ -70,9 +76,13 @@
  *   phase 5   [7:4] = A, [3:0] = PC[11:8] of the next instruction
  *   phase 6   [7:4] = R1, [3:0] = R0
  *   phase 7   [7:4] = R3, [3:0] = R2
- * In phases 0..3 it shows the same four things part-way through the
- * instruction.  The next word must be on ui_in by the end of its phase 0, so
- * the host has phases 4..7 and 0 to find it.  The flags are not on the pins.
+ *   phases 0..3   [1] = Z, [0] = C, the rest 0: in phase 0 the flags left by
+ *                 the previous instruction, then part-way through this one
+ * The next word must be on ui_in by the end of its phase 0, so the host has
+ * phases 4..7 and 0 to find it.  The one exception to "final": after INCP or
+ * DECP the pair's high register is still stepping while it is read (the
+ * nibble shown is its new low bits and old high bits), so a host steps that
+ * pair itself; everything is in place again by the next word.
  *
  * Reset clears everything: the PC, the phase, the jump state, the registers
  * and the flags.
@@ -100,18 +110,19 @@ module tt_um_pettit_microcpu (
   wire first = (ph == 3'd0);
   wire last  = (ph == 3'd3);
   wire idle  = ph[2];
-  wire run   = ~pend & ~idle;      // an instruction's working clocks: the only ones that write
+  wire is_pi = (op == 4'hF) & n[3];                            // INCP DECP: the high register in the idle phases
+  wire run   = ~pend & (~idle | is_pi);                         // the clocks that write
 
   wire       nb = n[ph[1:0]];                                  // this clock's bit of the operand
   wire       dec   = n[2];                                     // INC / DEC
-  wire [1:0] rs = n[1:0];
+  wire [1:0] rs = is_pi ? {n[1], idle} : n[1:0];               // a pair: the low register, then the high one
   wire       rb = rs[1] ? (rs[0] ? r3[0] : r2[0]) : (rs[0] ? r1[0] : r0[0]);
 
   // The adder, a bit a clock: x + y + carry
   wire is_ldi  = (op == 4'h0) | (op == 4'hE);                  // LDI IN
   wire is_imm  = (op == 4'h1) | (op == 4'h5);                  // ADI CPI
   wire is_arr  = (op == 4'h6) | ((op == 4'h7) & (n[3:2] == 2'b11));   // ADD ADC SUB SBC CMP
-  wire is_inc  = (op == 4'h8) & n[3];                          // INC DEC
+  wire is_inc  = ((op == 4'h8) & n[3]) | is_pi;                // INC DEC INCP DECP: r + 1 or r - 1 in the adder
   wire is_sh   = (op == 4'h9) & (n[3:2] == 2'b00);             // the shifts; 9 with n >= 4 is for the host
   wire is_shr  = is_sh & ~n[1];                                // SHR RRC
   wire sub_r   = (op == 4'h7) | n[3];                          // SUB SBC CMP among is_arr
@@ -145,7 +156,7 @@ module tt_um_pettit_microcpu (
 
   wire is_cmp = (op == 4'h5) | ((op == 4'h7) & (n[3:2] == 2'b11));
   wire is_st  = (op == 4'h8) & (n[3:2] == 2'b01);
-  wire is_alu = ~op[3] | (op == 4'h8) | is_sh | (op == 4'hE);
+  wire is_alu = ~op[3] | (op == 4'h8) | is_sh | (op == 4'hE) | is_pi;
   wire wr_a   = run & is_alu & ~is_cmp & ~is_st & ~is_inc;
   wire wr_r   = run & (is_st | is_inc);
   wire wr_z   = run & is_alu & ~is_st;
@@ -156,7 +167,7 @@ module tt_um_pettit_microcpu (
 
   // Branches and jumps
   wire is_br  = (op == 4'hA) | (op == 4'hB) | (op == 4'hC) | (op == 4'hD);
-  wire is_jmp = (op == 4'hF);
+  wire is_jmp = (op == 4'hF) & ~n[3];
   wire [2:0] sel  = is_jmp ? n[2:0] : {1'b0, ~op[1], op[0]};  // A B C D -> 0 1 2 3
   wire cond = (sel == 3'd0) | ((sel == 3'd1) & z) | ((sel == 3'd2) & ~z) | ((sel == 3'd3) & c) | ((sel == 3'd4) & ~c)
             | (sel[2] & (sel[1] | sel[0]));                    // 5, 6, 7: CALL RET JPX
@@ -178,7 +189,7 @@ module tt_um_pettit_microcpu (
     end else begin
       ph <= ph + 3'd1;
       pc <= {ins, pc[11:3]};
-      if (last) pend <= run & is_jmp;
+      if (ph == 3'd7) pend <= ~pend & is_jmp;   // at the word's end, so that an address word's idle phases write nothing whatever ui_in shows
       a  <= {wr_a ? res : a[0], a[3:1]};
       r0 <= {wr_r & (rs == 2'd0) ? rin : r0[0], r0[3:1]};
       r1 <= {wr_r & (rs == 2'd1) ? rin : r1[0], r1[3:1]};
@@ -192,12 +203,12 @@ module tt_um_pettit_microcpu (
     end
 
   // What the host reads.  Since phase 4 a register has turned once a clock and the PC three
-  // bits, so each view is wired back into place for the phase it is read in; in phases 0..3 the
-  // same views show the instruction part-way.  The clock itself is not a data input: that
-  // would give it a second clock tree.
-  assign uo_out = ph[1] ? (ph[0] ? {r3[0], r3[3:1], r2[0], r2[3:1]}        // phase 7: {R3, R2}, three places round
-                                 : {r1[1:0], r1[3:2], r0[1:0], r0[3:2]})   // phase 6: {R1, R0}, two
-                        : (ph[0] ? {a[2:0], a[3], pc[8:5]}                 // phase 5: A one place round; PC[11:8] one turn of three bits
-                                 : pc[7:0]);                               // phase 4: PC[7:0]
+  // bits, so each view is wired back into place for the phase it is read in.  In phases 0..3
+  // the flags.  The clock itself is not a data input: that would give it a second clock tree.
+  wire [7:0] view = ph[1] ? (ph[0] ? {r3[0], r3[3:1], r2[0], r2[3:1]}        // phase 7: {R3, R2}, three places round
+                                   : {r1[1:0], r1[3:2], r0[1:0], r0[3:2]})   // phase 6: {R1, R0}, two
+                          : (ph[0] ? {a[2:0], a[3], pc[8:5]}                 // phase 5: A one place round; PC[11:8] one turn of three bits
+                                   : pc[7:0]);                               // phase 4: PC[7:0]
+  assign uo_out = idle ? view : {6'b0, z, c};
 
 endmodule

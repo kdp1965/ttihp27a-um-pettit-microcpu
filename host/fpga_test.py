@@ -9,7 +9,8 @@ It needs mpremote, and the bitstream on the board (make -C fpga upload).  It
 copies host/microcpu_host.py and the test files to the board's flash, then:
 
   - streams random words through the PIO and compares every word's PC, A,
-    {R1, R0} and {R3, R2} with tools/microcpu.py;
+    {R1, R0} and {R3, R2} with tools/microcpu.py (after INCP / DECP the pair
+    being stepped is left out: the chip shows it part-way);
   - runs the programs in test/ with the board as the host (its memory, its
     ports) through Cpu's compiled loop, and compares where they end with the
     model's host.  (FastCpu, the PIO + DMA host, is not yet ported to this
@@ -45,8 +46,10 @@ def random_stream(words, seed=1):
         else: w = rng.randrange(256) if rng.random() < 0.5 else rng.randrange(0xA0)
         m.step(w)
         v = (m.pc & 0xFF) | (((m.a << 4) | (m.pc >> 8)) << 8) | (m.port << 16) | (m.port2 << 24)
+        mask = 0xFFFFFFFF
+        if not operand and (w >> 4) == 0xF and (w & 8): mask = 0x00FFFFFF if w & 2 else 0xFF00FFFF     # INCP / DECP: that pair is read part-way
         stim += pack(w, operand).to_bytes(4, "little")
-        exp += v.to_bytes(4, "little") + (0xFFFFFFFF).to_bytes(4, "little")
+        exp += v.to_bytes(4, "little") + mask.to_bytes(4, "little")
     return stim, exp
 
 
@@ -79,7 +82,7 @@ def main():
     ap.add_argument("--port", default="auto"); ap.add_argument("--words", type=int, default=20000); ap.add_argument("--freq", type=int, default=2000000, help="of the PIO; 0: the RP2's system clock")
     ap.add_argument("--half", type=int, default=2, help="PIO cycles in half a project clock")
     a = ap.parse_args()
-    progs = ["fib", "mem", "memrw", "call", "sub", "count", "ptr"]; d = tempfile.mkdtemp(); mp = ["mpremote", "connect", a.port]
+    progs = ["fib", "mem", "memrw", "call", "sub", "count", "ptr", "pair"]; d = tempfile.mkdtemp(); mp = ["mpremote", "connect", a.port]
     stim, exp = random_stream(a.words)
     files = {"mc_stim.bin": stim, "mc_exp.bin": exp}
     want = {}
