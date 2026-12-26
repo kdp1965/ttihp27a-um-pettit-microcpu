@@ -246,3 +246,7 @@ reproduced r5 to the digit: 4128 um2, 84.6%, the router 245 261 286 112 7 7 0, h
 count 0. So the GitHub runner's harden should close on the same draw, as the ADPCM's did not
 at 88%: this design is 3.6 points lighter and its wiring 6 points lighter on Metal2, with the
 clock rule off. The precheck on that build (`make precheck RUN=../runs/wokwi`): PASSED.
+
+Ken: "Create the GitHub repo and push it as a local harden." The `gds` workflow is the ADPCM's
+`custom_gds` one: it publishes `local_build/` (r5: gds, lef, the unpowered netlist for the
+gate-level test) and prechecks it, rather than hardening again on the runner.

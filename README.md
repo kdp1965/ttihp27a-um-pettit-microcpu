@@ -42,7 +42,7 @@ A bit-serial 4-bit accumulator CPU small enough for a Tiny Tapeout IHP sg13cmos5
 | `fpga/` | The design on the Tiny Tapeout FPGA breakout: `make`, `make upload` |
 | `host/` | `microcpu_host.py`: the host in MicroPython for the demo board's RP2. `Cpu` gives a word at a time through one PIO state machine (about 560,000 words a second with its compiled loop). `FastCpu` takes the processor out of the loop: PIO state machines and DMA channels fetch the program from a table and serve LDM and STM from another (1.3 to 1.7 million words a second); only IN and OUT reach Python. `fpga_test.py` runs the random test and the programs on the board against the model |
 | `harden/` | Local LibreLane harden: `make harden TAG=r1`, then `make promote RUN=runs/r1`; [HARDEN.md](HARDEN.md) is the log of fitting the CPU on this tile |
-| `local_build/` | The clean local build (`make promote`), not in git: the shuttle's workflows harden the design themselves; the ADPCM's `custom_gds` workflow is the fallback if its runner's draw does not close |
+| `local_build/` | The GDS, LEF and netlists of the clean local run r5, which the `gds` workflow publishes and prechecks (`custom_gds`): the build that was simulated at gate level and reproduced by the shuttle's own flow is the one submitted ([HARDEN.md](HARDEN.md)) |
 
 ## What is Tiny Tapeout?
 
