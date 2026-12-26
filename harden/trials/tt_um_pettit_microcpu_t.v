@@ -262,6 +262,15 @@ module tt_um_pettit_microcpu (
 `endif
 `ifdef NO_CLKMUX
   assign uo_out = high;                                       // trial: no low half
+`elsif NO_CLKDATA_AV
+  // trial: the clock is not a data input, one view a phase, every host convention kept and the
+  // flags dropped from the pins: phase 0 PC[7:0], phase 1 {R1, R0} and phase 2 {R3, R2} as they
+  // rotate (the host un-rotates them), phase 3 [7:4] = A as it will be, [3:0] = PC[11:8] of the
+  // next instruction.  IN / LDM take {R1, R0} from phase 1, OUT / STM / STN take A from phase 3
+  // and the pointers from phases 1 and 2.
+  assign uo_out = first ? pc[7:0] :
+                  last  ? {a_next, ins, pc[11]} :
+                  ph[1] ? {r3, r2} : {r1, r0};
 `elsif NO_CLKDATA
   // trial: the clock is not a data input, one view a phase: phase 0 PC[7:0] (the whole clock, not
   // its low half), phases 1 and 2 {R1, R0} as they rotate (the host un-rotates them), phase 3

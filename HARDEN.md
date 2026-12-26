@@ -143,3 +143,33 @@ So the MicroCPU fits this tile without INCP / DECP and with the clock out of the
 Metal2 with overflow at global routing, h_v1 (Ken's reading, the clock mux kept) 79%: their
 routers are running as this is written, with two more draws of v2 at density 90 and 94 with the
 rule on.
+
+### OUT, STM and STN need A on the pins: the A-and-pointers output (2026-12-26)
+
+Ken: with no A view, OUT is not possible. Correct: OUT, STM and STN do nothing in the chip, the
+host takes A from the phase-3 view, and STN takes {R3, R2} too, which v2 had also dropped. The
+one view nothing acts on is the flags (the PIO host only records them, the model keeps its own,
+the bench can read them inside the RTL), so they leave the pins instead. Knob `NO_CLKDATA_AV`:
+
+| phase | uo_out |
+|---|---|
+| 0 | PC[7:0] of this instruction, the whole clock |
+| 1 | {R1, R0}, one place round |
+| 2 | {R3, R2}, two places round |
+| 3 | [7:4] A as it will be after this instruction, [3:0] PC[11:8] of the next |
+
+Ken chose it ("I would rather have A with PC[11:8] than flags if it gives us OUT and STM / STN
+back"). v5 synthesizes to 3759 um2 (v2 + 161) and hardened clean at the first draw:
+
+| run | after CTS | Metal2 / Metal3 at GRT | wire | router | signoff |
+|---|---|---|---|---|---|
+| h_v5 (v5, density 92, `CTS_APPLY_NDR` none) | 4013 um2, 82.3% (91% of usable) | 64.1% / 52.5% | 8.4 mm | 222 260 256 105 50 33 0 | all 0; hold +0.065, setup +26.1 |
+| h_v2d90 (v2, density 90, the clock rule ON) | 3830 um2, 78.5% | 59.0% / 46.9% | 7.3 mm | 245 312 305 100 24 16 16 0 | all 0; hold +0.062 |
+| h_v4 (INCP / DECP kept, clock-free, rule on) | 4229 um2, 86.6% | 83.0% with overflow | | 698 -> 306 at iteration 23 and crawling | - |
+| h_v1 (A and {R3, R2} views dropped, clock mux kept) | 4094 um2, 83.9% | 79.1% | | 904 -> 1248 at iteration 13, not moving | - |
+
+h_v2d90 says the clock trunk's rule is a draw-dependent hazard rather than a wall (another
+placement routed round it as the ADPCM did); with the rule off it is not there to route round.
+h_v4 and h_v1 say what the two budgets said: INCP / DECP break the wiring even clock-free, and the
+clock mux is the cost even with two views fewer. Two more draws of v5 (density 90 and 94) are
+running for the robustness picture before it becomes the design.
