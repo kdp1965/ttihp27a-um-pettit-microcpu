@@ -16,8 +16,8 @@
   "//": "The sg13cmos5l micro tile's core is 4877 um2 (16 rows of 168 sites), of which the two Metal2 power stripe pairs take about 8%. The target must exceed the design's share of it before the clock tree and the repairs.",
   "PL_TARGET_DENSITY_PCT": 92,
 
-  "//": "LibreLane 3.1's default strategy is DELAY 4; AREA 0 maps the CPU smaller (harden/, HARDEN.md).",
-  "SYNTH_STRATEGY": "AREA 0",
+  "//": "LibreLane 3.1's default strategy is DELAY 4; AREA 1 maps the CPU smallest (harden/, HARDEN.md).",
+  "SYNTH_STRATEGY": "AREA 1",
 
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds, so 20ns == 50MHz.",
@@ -39,6 +39,8 @@
   "CTS_SINK_CLUSTERING_MAX_DIAMETER": 120,
   "CTS_ROOT_BUFFER": "sg13cmos5l_buf_4",
   "CTS_CLK_BUFFERS": ["sg13cmos5l_buf_2", "sg13cmos5l_buf_4"],
+  "//": "No non-default rule (double spacing) on the clock trunk: on a tile with one vertical routing layer it fenced off Metal2 across the middle and froze the router at 14 violations, 11 of them against the trunk; at 50 ns a clock it buys nothing (HARDEN.md).",
+  "CTS_APPLY_NDR": "none",
 
   "//": "No buffer on each input port: the Tiny Tapeout mux drives ui_in.",
   "DESIGN_REPAIR_BUFFER_INPUT_PORTS": 0,

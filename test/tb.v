@@ -18,20 +18,10 @@ module tb ();
   reg rst_n;
   reg [7:0] ui_in;
   wire [7:0] uo_out;
-`ifdef GL_TEST
-  wire VPWR = 1'b1;
-  wire VGND = 1'b0;
-`endif
 
-  // A micro tile has only clk, rst_n, ui_in and uo_out
+  // A micro tile has only clk, rst_n, ui_in and uo_out.  The IHP gate-level
+  // netlist (final/nl) has no power pins, so nothing is added under GL_TEST.
   tt_um_pettit_microcpu user_project (
-
-      // Include power ports for the Gate Level test:
-`ifdef GL_TEST
-      .VPWR(VPWR),
-      .VGND(VGND),
-`endif
-
       .ui_in  (ui_in),    // Dedicated inputs
       .uo_out (uo_out),   // Dedicated outputs
       .clk    (clk),      // clock

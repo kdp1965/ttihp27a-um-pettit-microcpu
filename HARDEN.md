@@ -173,3 +173,70 @@ placement routed round it as the ADPCM did); with the rule off it is not there t
 h_v4 and h_v1 say what the two budgets said: INCP / DECP break the wiring even clock-free, and the
 clock mux is the cost even with two views fewer. Two more draws of v5 (density 90 and 94) are
 running for the robustness picture before it becomes the design.
+
+### The v5 protocol has a hole, and the eight-clock instruction (2026-12-26)
+
+Writing the bench for v5 showed what the clock-as-data trick had been for. The next word must be
+on ui_in by the end of its phase 0 (the opcode and n[0] are consumed at that edge), and for LDM
+the host fills n with mem[{R1, R0}]: it needs the final pointer before that deadline. The
+original protocol showed {R1, R0} in the clock-high half of phase 0 and PC[7:0] in the clock-low
+half, 16 bits in the one phase. One view a phase gives 8: PC[7:0] at phase 0 and the pointer
+only at phase 1, one place round and with bit 0 already new if the instruction writes it, so
+`ST R0` / `INC R0` / `DEC R0` followed by LDM gets a stale pointer. OUT, STM, STN and JPX are
+unaffected (their slots write no register and the host reads the operands within the slot); it
+is only LDM's deadline. Four phases cannot carry the 20 bits (PC and the final pointer) needed
+by that deadline, so Ken's idea from earlier in the day is the answer: eight clocks an
+instruction, `ph[2]` the idle half.
+
+Knob `PH8`: `ph` three bits, `run = ~pend & ~ph[2]` (no register, flag or jump-state write in
+the idle phases), `ins = ph[2] ? pc[2:0] : ...` (the PC only rotates), `nb = n[ph[1:0]]`. The
+registers keep rotating (nothing has a hold mux; eight rotations put a 4-bit register and the
+12-bit PC back in place), so the views in phases 4 to 7 are final and are un-rotated by wiring
+for the phase each is read in: phase 4 PC[7:0]; phase 5 {A, PC[11:8]} (A one place round,
+PC[11:8] at pc[8:5] after one 3-bit rotation); phase 6 {R1, R0} two round; phase 7 {R3, R2}
+three round. Selected by ph[1:0] alone (the same mux as v5), so phases 0 to 3 show the same
+views mid-update, which the host ignores. The host has phases 4 to 7 and 0 to fetch, nothing
+to reconstruct, and the flags stay off the pins. Half the instruction rate at a given clock.
+
+Meanwhile the v2 draws with the clock rule on finished the picture: density 90 clean, 92 frozen
+at 14, 94 frozen at 29. h_v4 (INCP / DECP kept) was killed at 548 after 26 iterations, h_v1 (the
+clock mux kept) at 1205 after 16.
+
+## The design: eight clocks a word (2026-12-26)
+
+Ken: "Go with the 8-phase version if it routes", and "We can just drop INCP/DECP. They are
+convenience opcodes anyway that can already be accomplished with just a few additional
+opcodes." The trial h_v8 synthesized to 3860 um2, 69.5% of Metal2 at global routing, and its
+router crawled, 468 ... 25 15 10 4 4 4 4 4 3 3, and closed at iteration 29 (every signoff count 0,
+hold +0.065). The design itself, written from the
+trial with the pair logic deleted (`src/tt_um_pettit_microcpu.v`: `ph` three bits, `run` gated
+by `~ph[2]`, the PC only rotating in the idle phases, the four views wired into place, async
+reset on every flop, every F a jump) and hardened with `src/config.json` alone (`SYNTH_STRATEGY`
+AREA 1, `CTS_APPLY_NDR` none, density 92) as r5:
+
+| r5 | |
+|---|---|
+| synthesized | 3835 um2, 41 flops |
+| after CTS | 4128 um2, 84.6% of the core (94% of the usable area); clock tree 131 um2 (9 buf_4), 17 buf_1 |
+| global routing | Metal2 62.1%, Metal3 54.3%, 8.9 mm of wire |
+| router | 245 261 286 112 7 7 0 |
+| signoff | route DRC 0, Magic DRC 0, LVS 0, antenna 0, slew 0 |
+| hold | +0.070 fast, +0.131 typ, +0.237 slow |
+| setup | +36.4 ns slow at 50 ns |
+| gate level | test/ on final/nl: 30000 random words, every instruction, fib / mem / call / ptr: PASS |
+
+The v5 draws finished meanwhile: density 90 frozen at 5 (shorts between data nets, not the
+clock), 94 clean in 6 iterations; so v5 was two clean of three and the eight-clock design two of two (one in
+seven iterations, one in 29): at this fill a draw can sit on a handful of violations for a
+while, and the clock rule was the one thing that made it sit for good.
+
+With the design: `tools/microcpu.py` (variant "ihp" the default: no INCP / DECP, reset clears
+everything; "sky", "gf" kept), `test/test.py` (one view a phase, the flags checked inside the
+RTL, `ptr.asm` rewritten with INC / DEC and a carry), `test/tb.v` without the power pins (the
+IHP netlist has none), `docs/info.md`, `README.md`, `info.yaml`, and `host/microcpu_host.py`'s
+word-at-a-time `Cpu` (one PIO program, each view read just before the next edge, one result
+word; `late` gone since a view lasts a whole clock). `FastCpu`, the PIO + DMA host, is NOT
+ported: its state machines are timed to the four-clock protocol; the port is sketched in its
+docstring (the table indexed by {PC[7:0], PC[11:8]}, `out(pc)` dispatch to fit 32 instructions)
+and needs the board to tune. `host/fpga_test.py` runs Cpu only. Neither has run on hardware
+since the protocol change.

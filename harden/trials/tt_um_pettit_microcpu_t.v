@@ -95,18 +95,28 @@ module tt_um_pettit_microcpu (
   wire [3:0] op = ui_in[7:4];
   wire [3:0] n  = ui_in[3:0];
 
+`ifdef PH8
+  reg  [2:0]  ph;                  // trial: eight clocks an instruction, the ALU idle in the last four
+`else
   reg  [1:0]  ph;                  // which bit this clock works on
+`endif
   reg  [11:0] pc;
   reg  [3:0]  a, r0, r1, r2, r3;
   reg         c, z;
   reg         k, kp;               // the carries of the ALU and of the PC increment, between clocks
   reg         pend, jt;            // this word is a JMP's address; and the jump is taken
 
+`ifdef PH8
+  wire first = (ph == 3'd0);
+  wire last  = (ph == 3'd3);
+  wire run   = ~pend & ~ph[2];                                 // trial: no writes in the idle phases
+`else
   wire first = (ph == 2'd0);
   wire last  = (ph == 2'd3);
   wire run   = ~pend;
+`endif
 
-  wire       nb = n[ph];                                       // this clock's bit of the operand
+  wire       nb = n[ph[1:0]];                                       // this clock's bit of the operand
   // INCP / DECP (F, n = 1dp0): the pair {R1, R0} (p = 0) or {R3, R2} (p = 1) as one 8-bit number, + 1 or - 1 (d).
   // The low register goes through the adder as INC / DEC do; the high one has its own bit-serial
   // half adder, whose carry in is "the low register is all ones" (all zeros for DEC) and whose
@@ -211,14 +221,19 @@ module tt_um_pettit_microcpu (
   // The PC, three bits a clock: + 1, or the page branch, or the JMP address
   wire [3:0] inc    = {1'b0, pc[2:0]} + {3'b0, first | kp};
   wire [2:0] br_ins = (ph == 2'd0) ? n[2:0] : (ph == 2'd1) ? {pc[2:1], n[3]} : pc[2:0];
+`ifdef PH8
+  wire [2:0] ins    = ph[2] ? pc[2:0] :                        // trial: the idle phases only rotate the PC
+                      pend ? (jt ? ui_in[2:0] : inc[2:0]) : (is_br & cond) ? br_ins : inc[2:0];
+`else
   wire [2:0] ins    = pend ? (jt ? ui_in[2:0] : inc[2:0]) :
                       (is_br & cond) ? br_ins : inc[2:0];
+`endif
 
   always @(posedge clk or negedge rst_n)
     if (!rst_n) begin
       ph <= 2'd0; pc <= 12'd0; pend <= 1'b0;
     end else begin
-      ph <= ph + 2'd1;
+      ph <= ph + 1'b1;
       pc <= {ins, pc[11:3]};
       if (last) pend <= run & is_jmp;
     end
@@ -262,6 +277,12 @@ module tt_um_pettit_microcpu (
 `endif
 `ifdef NO_CLKMUX
   assign uo_out = high;                                       // trial: no low half
+`elsif PH8
+  // trial: four views selected by ph[1:0], read in phases 4 to 7 where every register is final and
+  // un-rotated here by wiring for the phase it is read in: phase 4 PC[7:0], phase 5 {A, PC[11:8]},
+  // phase 6 {R1, R0}, phase 7 {R3, R2}
+  assign uo_out = ph[1] ? (ph[0] ? {r3[0], r3[3:1], r2[0], r2[3:1]} : {r1[1:0], r1[3:2], r0[1:0], r0[3:2]})
+                        : (ph[0] ? {a[2:0], a[3], pc[8:5]} : pc[7:0]);
 `elsif NO_CLKDATA_AV
   // trial: the clock is not a data input, one view a phase, every host convention kept and the
   // flags dropped from the pins: phase 0 PC[7:0], phase 1 {R1, R0} and phase 2 {R3, R2} as they

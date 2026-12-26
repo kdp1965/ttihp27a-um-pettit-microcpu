@@ -5,12 +5,15 @@
 
     microcpu.py prog.asm            assemble and list
     microcpu.py prog.asm -r 200     ... and run 200 words, printing R1:R0 and the output ports when they change
-    microcpu.py --sky prog.asm      for the sky130 MicroCPU (ttsky26e), which has no INCP and DECP
+    microcpu.py --gf prog.asm       for the gf180mcu MicroCPU (ttgf26e), which has INCP and DECP
 
-There are two MicroCPUs.  The gf180mcu one (ttgf26e, "gf", the default here)
-has two instructions the sky130 one ("sky") does not: INCP and DECP, on codes
-that are jumps in the sky130 chip.  Everything else is the same, so a program
-without them runs on both.  assemble(), Model and run() take the variant.
+There are three MicroCPUs.  This one, on the IHP micro tile (ttihp27a, "ihp", the
+default here), has the instruction set of the sky130 one ("sky", ttsky26e): opcode F
+is a jump for every operand.  The gf180mcu one ("gf", ttgf26e) has INCP and DECP on
+the codes F8..FF instead.  Everything else is the same, so a program without them
+runs on all three.  Reset clears every register and flag on the IHP chip, only the
+PC, the phase and the jump state on the other two.  assemble(), Model and run() take
+the variant.
 
 Source: one instruction a line, `label:`, `; comment`, `NAME = number` for a
 constant.  Operands are numbers (0x.., 0b.., decimal), R0..R3, a label or a constant.
@@ -41,12 +44,12 @@ REG = {"ADD": (6, 0), "ADC": (6, 1), "SUB": (6, 2), "SBC": (6, 3), "AND": (7, 0)
 SHF = {"SHR": 0, "RRC": 1, "SHL": 2, "RLC": 3}
 BRA = {"BR": 10, "BZ": 11, "BNZ": 12, "BC": 13}
 PAIR = {"INCP": 0xF8, "DECP": 0xFC}          # + 2 for the pair {R3, R2}; the gf180mcu chip only
-VARIANTS = ("gf", "sky")
+VARIANTS = ("ihp", "sky", "gf")
 JMP = {"JMP": 0, "JZ": 1, "JNZ": 2, "JC": 3, "JNC": 4, "CALL": 5, "RET": 6, "JPX": 7}
 
 
-def assemble(text, variant="gf"):
-    """-> list of 12-bit words (the ROM, from address 0).  variant: "gf" or "sky" (no INCP, DECP)."""
+def assemble(text, variant="ihp"):
+    """-> list of 12-bit words (the ROM, from address 0).  variant: "ihp" or "sky" (no INCP, DECP), or "gf"."""
     assert variant in VARIANTS
     lines = []; labels = {}; pc = 0           # lines: (address, source)
     for raw in text.splitlines():
@@ -77,7 +80,7 @@ def assemble(text, variant="gf"):
             if not 0 <= num(arg) <= 9: raise ValueError("0x%03x: OUT port 0..9: %s" % (pc, s))
             rom.append(0x94 + num(arg))
         elif mn in PAIR:
-            if variant != "gf": raise ValueError("0x%03x: %s is not in the sky130 MicroCPU: %s" % (pc, mn, s))
+            if variant != "gf": raise ValueError("0x%03x: %s is only in the gf180mcu MicroCPU: %s" % (pc, mn, s))
             low = arg.upper() if len(p) > 1 else "R0"
             if low not in ("R0", "R2"): raise ValueError("0x%03x: %s R0 (the pair R1:R0) or R2 (R3:R2): %s" % (pc, mn, s))
             rom.append(PAIR[mn] | (2 if low == "R2" else 0))
@@ -96,13 +99,17 @@ def assemble(text, variant="gf"):
 
 
 class Model:
-    """One step() per word (four clocks).  For an instruction the argument is ui_in; for a JMP's address word, the address."""
+    """One step() per word (an instruction or a JMP's address: eight clocks on the IHP chip, four on the others).
+    For an instruction the argument is ui_in; for the address word, the address."""
 
-    def __init__(self, variant="gf"):
+    def __init__(self, variant="ihp"):
         assert variant in VARIANTS
-        self.gf = variant == "gf"; self.pc = 0; self.a = 0; self.r = [0, 0, 0, 0]; self.c = 0; self.z = 0; self.pend = 0; self.jt = 0
+        self.gf = variant == "gf"; self.arst = variant == "ihp"; self.pc = 0; self.a = 0; self.r = [0, 0, 0, 0]; self.c = 0; self.z = 0; self.pend = 0; self.jt = 0
 
-    def reset(self): self.pc = 0; self.pend = 0          # the chip's reset: not the registers or flags
+    def reset(self):
+        """The chip's reset: the PC, the phase and the jump state; on the IHP chip the registers and flags too."""
+        self.pc = 0; self.pend = 0; self.jt = 0
+        if self.arst: self.a = 0; self.r = [0, 0, 0, 0]; self.c = 0; self.z = 0
 
     @property
     def port(self): return (self.r[1] << 4) | self.r[0]
@@ -181,7 +188,7 @@ class Host:
             else: self.out[(ui & 15) - 4] = a
 
 
-def run(rom, limit=10000000, inputs=None, variant="gf"):
+def run(rom, limit=10000000, inputs=None, variant="ihp"):
     """The model with its host, from reset until a branch to itself.  -> (words, model, host)"""
     m = Model(variant); h = Host(rom, inputs)
     for count in range(1, limit + 1):
@@ -192,7 +199,7 @@ def run(rom, limit=10000000, inputs=None, variant="gf"):
 
 
 if __name__ == "__main__":
-    variant = "sky" if "--sky" in sys.argv else "gf"
+    variant = "gf" if "--gf" in sys.argv else "sky" if "--sky" in sys.argv else "ihp"
     rom = assemble(open([a for a in sys.argv[1:] if not a.startswith("-")][0]).read(), variant)
     for i, b in enumerate(rom): print("%03x: %03x" % (i, b))
     if "-r" in sys.argv:
