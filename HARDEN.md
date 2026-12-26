@@ -290,7 +290,7 @@ tt_um_pettit_microcpu_{f,p}.v` are the design with one feature taken out):
 |---|---|---|---|---|---|
 | r5 (published) | 3835 | 4128, 84.6% | 62.1% / 54.3% | 245 261 286 112 7 7 0 | clean |
 | r6: INCP / DECP + flags | 3877 | 4191, 85.9% | 77.3% / 65.9% | 481 710 660 495 376 372 369 354 354 228 203 196 86 66 33 33 5 5 0 | CLEAN: every signoff count 0; hold +0.060 fast, +0.117 typ, +0.213 slow; setup +35.6 ns slow; gate level 6 of 6 |
-| r6f: flags only | 3918 | 4233 | 79.1% / 70.7% | 613 888 1062 805 592 588 586 534 472 401 349 320 250 246 221 167 167, then a second series after antenna repair from 678 | see below |
+| r6f: flags only | 3918 | 4233 | 79.1% / 70.7% | 613 888 1062 805 592 588 586 534 472 401 349 320 250 246 221 167 167, then after antenna repair 678 185 158 92 78 69 69 52 52 52 29 29 20 20 20 14 x10 12 12 12 | frozen at 12 after 45 iterations; killed (Ken), moot once r6 closed |
 | r6p: INCP / DECP only | 3915 | - | - | - | detailed placement failed: DPL-0010, two cells "would short pins to power via metal when mirrored" (the legalizer's coin flip, the ADPCM runner's failure) |
 
 Synthesis noise (ABC's area mapping) swamps the features: the design with both is the
