@@ -70,6 +70,8 @@ class TemplatePowerPins(Step):
                  "[x0, x1] in um: the power pins on TEMPLATE_POWER_PIN_LAYER are kept within it, what sticks out becomes an obstruction. Unset: nothing.", default=None),
         Variable("TEMPLATE_POWER_PIN_LAYER", str, "The pin layer (the horizontal PDN layer).", default="Metal3"),
         Variable("TEMPLATE_POWER_PIN_NETS", List[str], "The power pins.", default=["VPWR", "VGND"]),
+        Variable("TEMPLATE_POWER_OBS_LAYERS", List[str],
+                 "Layers whose power-pin ports become obstructions wholesale (the Metal2 margin stripes: tile-internal metal the container never connects to, and the precheck wants every power port 1.0 um wide).", default=[]),
     ]
 
     def run(self, state_in, **kwargs):
@@ -78,10 +80,13 @@ class TemplatePowerPins(Step):
             return {}, {}
         src = str(state_in[DesignFormat.LEF])
         dst = os.path.join(self.step_dir, f"{self.config['DESIGN_NAME']}.lef")
-        cut = lef_template_pins.rewrite(src, dst, float(x[0]), float(x[1]),
-                                        self.config["TEMPLATE_POWER_PIN_LAYER"], tuple(self.config["TEMPLATE_POWER_PIN_NETS"]))
+        cut, moved = lef_template_pins.rewrite(src, dst, float(x[0]), float(x[1]),
+                                               self.config["TEMPLATE_POWER_PIN_LAYER"], tuple(self.config["TEMPLATE_POWER_PIN_NETS"]),
+                                               tuple(self.config["TEMPLATE_POWER_OBS_LAYERS"] or []))
         with open(os.path.join(self.step_dir, "trimmed.txt"), "w") as f:
             f.write("".join(f"{a:.3f} {b:.3f} {c:.3f} {d:.3f}\n" for a, b, c, d in cut))
+            for layer, boxes in moved.items():
+                f.write("".join(f"{layer} port {a:.3f} {b:.3f} {c:.3f} {d:.3f} -> obstruction\n" for a, b, c, d in boxes))
         return {DesignFormat.LEF: Path(dst)}, {}
 
 
