@@ -12,19 +12,15 @@ MACRO tt_um_pettit_microcpu
     USE GROUND ;
     PORT
       LAYER Metal2 ;
-        RECT 5.160 3.560 6.360 64.480 ;
-    END
-    PORT
-      LAYER Metal2 ;
-        RECT 81.960 3.560 83.160 64.480 ;
+        RECT 83.880 3.560 85.080 64.480 ;
     END
     PORT
       LAYER Metal3 ;
-        RECT 2.880 25.860 83.520 27.060 ;
+        RECT 0.480 25.860 85.920 27.060 ;
     END
     PORT
       LAYER Metal3 ;
-        RECT 2.880 56.100 83.520 57.300 ;
+        RECT 0.480 56.100 85.920 57.300 ;
     END
   END VGND
   PIN VPWR
@@ -32,25 +28,21 @@ MACRO tt_um_pettit_microcpu
     USE POWER ;
     PORT
       LAYER Metal2 ;
-        RECT 3.240 3.560 4.440 64.480 ;
-    END
-    PORT
-      LAYER Metal2 ;
-        RECT 80.040 3.560 81.240 64.480 ;
+        RECT 0.840 3.560 2.040 64.480 ;
     END
     PORT
       LAYER Metal3 ;
-        RECT 2.880 10.740 83.520 11.940 ;
+        RECT 0.480 10.740 85.920 11.940 ;
     END
     PORT
       LAYER Metal3 ;
-        RECT 2.880 40.980 83.520 42.180 ;
+        RECT 0.480 40.980 85.920 42.180 ;
     END
   END VPWR
   PIN clk
     DIRECTION INPUT ;
     USE SIGNAL ;
-    ANTENNAGATEAREA 0.314600 ;
+    ANTENNAGATEAREA 0.527800 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 1.950 86.400 2.250 ;
@@ -59,7 +51,7 @@ MACRO tt_um_pettit_microcpu
   PIN rst_n
     DIRECTION INPUT ;
     USE SIGNAL ;
-    ANTENNAGATEAREA 0.689000 ;
+    ANTENNAGATEAREA 0.361400 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 5.730 86.400 6.030 ;
@@ -68,7 +60,7 @@ MACRO tt_um_pettit_microcpu
   PIN ui_in[0]
     DIRECTION INPUT ;
     USE SIGNAL ;
-    ANTENNAGATEAREA 1.637500 ;
+    ANTENNAGATEAREA 0.422500 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 9.510 86.400 9.810 ;
@@ -77,7 +69,7 @@ MACRO tt_um_pettit_microcpu
   PIN ui_in[1]
     DIRECTION INPUT ;
     USE SIGNAL ;
-    ANTENNAGATEAREA 1.288300 ;
+    ANTENNAGATEAREA 0.361400 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 13.290 86.400 13.590 ;
@@ -86,7 +78,7 @@ MACRO tt_um_pettit_microcpu
   PIN ui_in[2]
     DIRECTION INPUT ;
     USE SIGNAL ;
-    ANTENNAGATEAREA 0.943300 ;
+    ANTENNAGATEAREA 0.664300 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 17.070 86.400 17.370 ;
@@ -95,7 +87,7 @@ MACRO tt_um_pettit_microcpu
   PIN ui_in[3]
     DIRECTION INPUT ;
     USE SIGNAL ;
-    ANTENNAGATEAREA 0.913900 ;
+    ANTENNAGATEAREA 2.134600 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 20.850 86.400 21.150 ;
@@ -104,7 +96,7 @@ MACRO tt_um_pettit_microcpu
   PIN ui_in[4]
     DIRECTION INPUT ;
     USE SIGNAL ;
-    ANTENNAGATEAREA 0.906100 ;
+    ANTENNAGATEAREA 0.603200 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 24.630 86.400 24.930 ;
@@ -113,7 +105,7 @@ MACRO tt_um_pettit_microcpu
   PIN ui_in[5]
     DIRECTION INPUT ;
     USE SIGNAL ;
-    ANTENNAGATEAREA 0.614900 ;
+    ANTENNAGATEAREA 1.902200 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 28.410 86.400 28.710 ;
@@ -122,7 +114,7 @@ MACRO tt_um_pettit_microcpu
   PIN ui_in[6]
     DIRECTION INPUT ;
     USE SIGNAL ;
-    ANTENNAGATEAREA 2.025400 ;
+    ANTENNAGATEAREA 1.987700 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 32.190 86.400 32.490 ;
@@ -131,7 +123,7 @@ MACRO tt_um_pettit_microcpu
   PIN ui_in[7]
     DIRECTION INPUT ;
     USE SIGNAL ;
-    ANTENNAGATEAREA 1.877200 ;
+    ANTENNAGATEAREA 0.668200 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 35.970 86.400 36.270 ;
@@ -140,7 +132,7 @@ MACRO tt_um_pettit_microcpu
   PIN uo_out[0]
     DIRECTION OUTPUT ;
     USE SIGNAL ;
-    ANTENNADIFFAREA 0.632400 ;
+    ANTENNADIFFAREA 0.958400 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 39.750 86.400 40.050 ;
@@ -149,7 +141,7 @@ MACRO tt_um_pettit_microcpu
   PIN uo_out[1]
     DIRECTION OUTPUT ;
     USE SIGNAL ;
-    ANTENNADIFFAREA 0.632400 ;
+    ANTENNADIFFAREA 0.677200 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 43.530 86.400 43.830 ;
@@ -158,7 +150,7 @@ MACRO tt_um_pettit_microcpu
   PIN uo_out[2]
     DIRECTION OUTPUT ;
     USE SIGNAL ;
-    ANTENNADIFFAREA 0.662000 ;
+    ANTENNADIFFAREA 0.677200 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 47.310 86.400 47.610 ;
@@ -167,7 +159,7 @@ MACRO tt_um_pettit_microcpu
   PIN uo_out[3]
     DIRECTION OUTPUT ;
     USE SIGNAL ;
-    ANTENNADIFFAREA 0.662000 ;
+    ANTENNADIFFAREA 0.677200 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 51.090 86.400 51.390 ;
@@ -176,7 +168,7 @@ MACRO tt_um_pettit_microcpu
   PIN uo_out[4]
     DIRECTION OUTPUT ;
     USE SIGNAL ;
-    ANTENNADIFFAREA 0.662000 ;
+    ANTENNADIFFAREA 0.677200 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 54.870 86.400 55.170 ;
@@ -185,7 +177,7 @@ MACRO tt_um_pettit_microcpu
   PIN uo_out[5]
     DIRECTION OUTPUT ;
     USE SIGNAL ;
-    ANTENNADIFFAREA 0.662000 ;
+    ANTENNADIFFAREA 0.677200 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 58.650 86.400 58.950 ;
@@ -194,7 +186,7 @@ MACRO tt_um_pettit_microcpu
   PIN uo_out[6]
     DIRECTION OUTPUT ;
     USE SIGNAL ;
-    ANTENNADIFFAREA 0.662000 ;
+    ANTENNADIFFAREA 0.958400 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 62.430 86.400 62.730 ;
@@ -203,7 +195,7 @@ MACRO tt_um_pettit_microcpu
   PIN uo_out[7]
     DIRECTION OUTPUT ;
     USE SIGNAL ;
-    ANTENNADIFFAREA 0.662000 ;
+    ANTENNADIFFAREA 0.677200 ;
     PORT
       LAYER Metal3 ;
         RECT 85.400 66.210 86.400 66.510 ;
@@ -213,63 +205,52 @@ MACRO tt_um_pettit_microcpu
       LAYER GatPoly ;
         RECT 2.880 3.630 83.520 64.410 ;
       LAYER Metal1 ;
-        RECT 2.880 3.560 83.520 64.480 ;
+        RECT 0.480 3.560 85.920 64.480 ;
       LAYER Metal2 ;
-        RECT 0.375 64.690 86.025 66.505 ;
-        RECT 0.375 3.350 3.030 64.690 ;
-        RECT 4.650 3.350 4.950 64.690 ;
-        RECT 6.570 3.350 79.830 64.690 ;
-        RECT 81.450 3.350 81.750 64.690 ;
-        RECT 83.370 3.350 86.025 64.690 ;
-        RECT 0.375 2.375 86.025 3.350 ;
+        RECT 2.775 64.690 86.025 66.505 ;
+        RECT 2.775 3.350 83.670 64.690 ;
+        RECT 85.290 3.350 86.025 64.690 ;
+        RECT 2.775 1.955 86.025 3.350 ;
       LAYER Metal3 ;
-        RECT 0.335 66.000 85.190 66.460 ;
-        RECT 0.335 62.940 86.065 66.000 ;
-        RECT 0.335 62.220 85.190 62.940 ;
-        RECT 0.335 59.160 86.065 62.220 ;
-        RECT 0.335 58.440 85.190 59.160 ;
-        RECT 0.335 57.510 86.065 58.440 ;
-        RECT 0.335 55.890 2.670 57.510 ;
-        RECT 83.730 55.890 86.065 57.510 ;
-        RECT 0.335 55.380 86.065 55.890 ;
-        RECT 0.335 54.660 85.190 55.380 ;
-        RECT 0.335 51.600 86.065 54.660 ;
-        RECT 0.335 50.880 85.190 51.600 ;
-        RECT 0.335 47.820 86.065 50.880 ;
-        RECT 0.335 47.100 85.190 47.820 ;
-        RECT 0.335 44.040 86.065 47.100 ;
-        RECT 0.335 43.320 85.190 44.040 ;
-        RECT 0.335 42.390 86.065 43.320 ;
-        RECT 0.335 40.770 2.670 42.390 ;
-        RECT 83.730 40.770 86.065 42.390 ;
-        RECT 0.335 40.260 86.065 40.770 ;
-        RECT 0.335 39.540 85.190 40.260 ;
-        RECT 0.335 36.480 86.065 39.540 ;
-        RECT 0.335 35.760 85.190 36.480 ;
-        RECT 0.335 32.700 86.065 35.760 ;
-        RECT 0.335 31.980 85.190 32.700 ;
-        RECT 0.335 28.920 86.065 31.980 ;
-        RECT 0.335 28.200 85.190 28.920 ;
-        RECT 0.335 27.270 86.065 28.200 ;
-        RECT 0.335 25.650 2.670 27.270 ;
-        RECT 83.730 25.650 86.065 27.270 ;
-        RECT 0.335 25.140 86.065 25.650 ;
-        RECT 0.335 24.420 85.190 25.140 ;
-        RECT 0.335 21.360 86.065 24.420 ;
-        RECT 0.335 20.640 85.190 21.360 ;
-        RECT 0.335 17.580 86.065 20.640 ;
-        RECT 0.335 16.860 85.190 17.580 ;
-        RECT 0.335 13.800 86.065 16.860 ;
-        RECT 0.335 13.080 85.190 13.800 ;
-        RECT 0.335 12.150 86.065 13.080 ;
-        RECT 0.335 10.530 2.670 12.150 ;
-        RECT 83.730 10.530 86.065 12.150 ;
-        RECT 0.335 10.020 86.065 10.530 ;
-        RECT 0.335 9.300 85.190 10.020 ;
-        RECT 0.335 6.240 86.065 9.300 ;
-        RECT 0.335 5.520 85.190 6.240 ;
-        RECT 0.335 2.460 86.065 5.520 ;
-        RECT 0.335 2.000 85.190 2.460 ;
+        RECT 2.735 66.000 85.190 66.460 ;
+        RECT 2.735 62.940 86.065 66.000 ;
+        RECT 2.735 62.220 85.190 62.940 ;
+        RECT 2.735 59.160 86.065 62.220 ;
+        RECT 2.735 58.440 85.190 59.160 ;
+        RECT 2.735 57.510 86.065 58.440 ;
+        RECT 2.735 55.380 86.065 55.890 ;
+        RECT 2.735 54.660 85.190 55.380 ;
+        RECT 2.735 51.600 86.065 54.660 ;
+        RECT 2.735 50.880 85.190 51.600 ;
+        RECT 2.735 47.820 86.065 50.880 ;
+        RECT 2.735 47.100 85.190 47.820 ;
+        RECT 2.735 44.040 86.065 47.100 ;
+        RECT 2.735 43.320 85.190 44.040 ;
+        RECT 2.735 42.390 86.065 43.320 ;
+        RECT 2.735 40.260 86.065 40.770 ;
+        RECT 2.735 39.540 85.190 40.260 ;
+        RECT 2.735 36.480 86.065 39.540 ;
+        RECT 2.735 35.760 85.190 36.480 ;
+        RECT 2.735 32.700 86.065 35.760 ;
+        RECT 2.735 31.980 85.190 32.700 ;
+        RECT 2.735 28.920 86.065 31.980 ;
+        RECT 2.735 28.200 85.190 28.920 ;
+        RECT 2.735 27.270 86.065 28.200 ;
+        RECT 2.735 25.140 86.065 25.650 ;
+        RECT 2.735 24.420 85.190 25.140 ;
+        RECT 2.735 21.360 86.065 24.420 ;
+        RECT 2.735 20.640 85.190 21.360 ;
+        RECT 2.735 17.580 86.065 20.640 ;
+        RECT 2.735 16.860 85.190 17.580 ;
+        RECT 2.735 13.800 86.065 16.860 ;
+        RECT 2.735 13.080 85.190 13.800 ;
+        RECT 2.735 12.150 86.065 13.080 ;
+        RECT 2.735 10.020 86.065 10.530 ;
+        RECT 2.735 9.300 85.190 10.020 ;
+        RECT 2.735 6.240 86.065 9.300 ;
+        RECT 2.735 5.520 85.190 6.240 ;
+        RECT 2.735 2.460 86.065 5.520 ;
+        RECT 2.735 2.000 85.190 2.460 ;
   END
 END tt_um_pettit_microcpu
 END LIBRARY

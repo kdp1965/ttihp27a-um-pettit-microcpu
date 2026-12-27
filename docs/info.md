@@ -2,53 +2,46 @@
 
 ![](block_diagram.png)
 
-MicroCPU is a bit-serial 4-bit accumulator CPU that fits in an IHP sg13cmos5l 'micro' tile. It
-is the CPU of the sky130 chip of ttsky26e and the gf180mcu chip of ttgf26e, with the latter's
-instruction set (`INCP` and `DECP` included), on a bus redone for this tile. A micro tile has
-only a clock, a reset, eight inputs and eight outputs, so the program is kept outside the chip:
-a host (the RP2040 on the demo board) reads the program counter from `uo_out` and presents the
-word at that address on `ui_in`.
+MicroCPU is a bit-serial 4-bit accumulator CPU that fits in an IHP sg13cmos5l 'micro' tile (the design is on gf180mcu too, in ttgf26e, and on sky130, in ttsky26e; this one has the gf180mcu chip's two extra instructions `INCP` and `DECP`). A micro
+tile has only a clock, a reset, eight inputs and eight outputs, so the program is kept outside
+the chip: a host (the RP2040 on the demo board) reads the program counter from `uo_out` and
+presents the word at that address on `ui_in`.
 
 The CPU has a 4-bit accumulator A, four 4-bit registers R0 to R3, a carry flag C, a zero flag
 Z and a 12-bit program counter (PC), a 4096-word address space. The host also keeps the
 data memory, the input and output ports and the subroutine return addresses: it sees every
 register, and R1 and R0 together are the 8-bit address into that memory.
 
-An instruction takes eight clocks: four that do the work, one bit per clock, least significant
-bit first, and four idle ones in which the host reads the result. Every register rotates one
-bit per clock and the PC three, so after the eight they are back in place. Because nothing ever
-has to hold still, no flip-flop needs a hold multiplexer, and the ALU is one bit wide; that is
-what makes it fit. A 3-bit phase counter numbers the clocks 0 to 7; it is 0 after reset. In
-phases 4 to 7 nothing is written and the PC only rotates, except that `INCP` and `DECP` use
-them to step the second register of their pair.
+An instruction takes four clocks and works on one bit per clock, least significant bit first.
+Every register rotates one bit per clock and the PC three, so after four clocks they are back
+in place. Because nothing ever has to hold still, no flip-flop needs a hold multiplexer, and
+the ALU is one bit wide; that is what makes it fit. A 2-bit phase counter numbers the four
+clocks 0 to 3; it is 0 after reset.
 
-Reset clears everything: the PC, the phase, the jump state, the registers and the flags.
+Reset clears everything: the PC, the phase, the jump state, A, R0 to R3, C and Z. (The gf180mcu
+and sky130 MicroCPUs clear only the first three, so a program meant for all three sets the
+registers it uses; here every flop is on the asynchronous reset because this library's flops
+all have a reset pin, and a tied one would cost a cell each.)
 
 ### What the host sees
 
-In the idle phases `uo_out` shows the state of the CPU after the instruction, one byte a
-phase (phase 4 is the fifth clock):
+`uo_out` shows different things through an instruction. Together these five are the whole
+state of the CPU:
 
-| Phase | `uo_out`                                              |
-|-------|-------------------------------------------------------|
-| 4     | PC[7:0] of the next instruction                       |
-| 5     | `[7:4]` = A, `[3:0]` = PC[11:8] of the next instruction |
-| 6     | `[7:4]` = R1, `[3:0]` = R0                            |
-| 7     | `[7:4]` = R3, `[3:0]` = R2                            |
-| 0 to 3 | `[1]` = Z, `[0]` = C, the rest 0                     |
+| When                                  | `uo_out`                                            |
+|---------------------------------------|-----------------------------------------------------|
+| Phase 1 (the second clock), `clk` high | R3 in `[7:4]`, R2 in `[3:0]`, as they were before this instruction. If the instruction writes one of them (ST, INC, DEC, or INCP and DECP of R3:R2, which write both), that register's bit 0 is already the new one |
+| Phase 3 (the last clock), `clk` high  | `[4]` = C and `[5]` = Z as they will be after this instruction |
+| Phase 3, `clk` low                    | `[3:0]` = PC[11:8] of the next instruction, `[7:4]` = A as it will be after this one |
+| Phase 0, `clk` high                   | R1 in `[7:4]`, R0 in `[3:0]`                        |
+| Phase 0, `clk` low                    | PC[7:0]                                             |
 
-In phase 0 the flags are those left by the previous instruction; in phases 1 to 3 they are
-part-way through the current one. The one exception to "final": after `INCP` or `DECP` the
-pair's high register is still stepping while phase 6 or 7 is read (the nibble shown is its new
-low bits and old high bits), so a host steps that pair itself; everything is in place again by
-the next word.
+At other times `uo_out` shows the registers and the PC part-way through their rotation.
 
 ### Instructions
 
-An instruction is a 4-bit opcode in `ui_in[7:4]` and a 4-bit operand `n` in `ui_in[3:0]`,
-held for the eight clocks (`INCP` and `DECP` are decoded in the idle ones too, so the next
-word must not come early). For the register instructions the operand is a 2-bit function and a
-2-bit register number `rr`.
+An instruction is a 4-bit opcode in `ui_in[7:4]` and a 4-bit operand `n` in `ui_in[3:0]`. For
+the register instructions the operand is a 2-bit function and a 2-bit register number `rr`.
 
 | Opcode | n      | Instruction | Operation                    | Flags |
 |--------|--------|-------------|------------------------------|-------|
@@ -87,14 +80,18 @@ word must not come early). For the register instructions the operand is a 2-bit 
 | F      | 0101   | CALL        | the same, and the host keeps the return address |  |
 | F      | 0110   | RET         | PC = the address the host kept last |  |
 | F      | 0111   | JPX         | PC = A:R1:R0                 |       |
-| F      | 10p0   | INCP p      | R1:R0 (p = 0) or R3:R2 (p = 1) + 1, as 8 bits | Z |
-| F      | 11p0   | DECP p      | R1:R0 or R3:R2 - 1           | Z     |
+| F      | 1000   | INCP R0     | R1:R0 = R1:R0 + 1 (8 bits)   | Z     |
+| F      | 1010   | INCP R2     | R3:R2 = R3:R2 + 1 (8 bits)   | Z     |
+| F      | 1100   | DECP R0     | R1:R0 = R1:R0 - 1 (8 bits)   | Z     |
+| F      | 1110   | DECP R2     | R3:R2 = R3:R2 - 1 (8 bits)   | Z     |
 
-F0 to F7 are two-word jumps. `INCP` and `DECP` step a register pair as one 8-bit number: the
-low register in the four working clocks, as `INC` and `DEC` do, and the high one, with the
-carry, in the four idle ones; Z is of all 8 bits, C is left alone, and bit 0 of the operand is
-ignored. (On the sky130 chip every F is a jump; a program without `INCP` and `DECP` runs on
-all three chips, `test/ptr.asm` steps its pairs with `INC`, `BNZ`, `INC`.)
+`INCP` and `DECP` step a register pair as one 8-bit number, R1:R0 or R3:R2 (named by its low
+register). They are one word, not two like the jumps that share opcode F. Their Z is set when
+all 8 bits are zero, so `DECP` and `BNZ` make a loop of up to 256 passes; they leave A and C
+alone. Opcode F with an odd operand above 8 (F9, FB, FD, FF) is not for programs. The sky130
+MicroCPU does not have these two instructions: there the codes F8 to FF are jumps. Every other
+instruction is the same in both, so a program without them runs on either chip, and a host
+has to know which chip it drives only to know whether an address word follows such a code.
 
 C is the carry out of an addition and the bit shifted out by a shift. After a subtraction or
 a compare it is set when there was no borrow, so `CPI n` then `BC` branches when A >= n.
@@ -110,8 +107,8 @@ has to show the host an address and a value.
   `uo_out`, takes A as output port `p`, or stores it at address R1:R0, or at address R3:R2.
 
 R1:R0 is therefore a pointer into 256 nibbles of read-write memory, and R3:R2 a second one
-for stores, which makes a copy loop `LDM`, `STN` and two increments; `INC` and `DEC` walk a
-pointer within a row of 16, and a carry into the high register takes it across rows.
+for stores, which makes a copy loop `LDM`, `STN` and two `INCP`s; `INCP` and `DECP` walk them
+across all 256, `INC` and `DEC` within a row of 16.
 A host can offer more than 256 by using an output port as a bank select.
 
 ### Branches and jumps
@@ -120,10 +117,10 @@ The branches BR, BZ, BNZ and BC go to word `n` of the 16-word page they are in. 
 itself is a halt.
 
 `JMP` reaches anywhere. It is two words: the second is a 12-bit address, which the host
-presents three bits per clock on `ui_in[2:0]`, bits 2:0 first, in the four working clocks of
-that word. The operand of `JMP` is a condition: 0 always, 1 if Z is set, 2 if Z is clear, 3 if
-C is set, 4 if C is clear (the assembler's JMP, JZ, JNZ, JC and JNC). The address word is
-consumed whether or not the jump is taken.
+presents three bits per clock on `ui_in[2:0]`, bits 2:0 first. The operand of `JMP` is a
+condition: 0 always, 1 if Z is set, 2 if Z is clear, 3 if C is set, 4 if C is clear (the
+assembler's JMP, JZ, JNZ, JC and JNC). The address word is consumed whether or not the jump
+is taken.
 
 Conditions 5, 6 and 7 are always taken too. To the chip they are plain jumps; because the
 host supplies the address, it can give them a meaning:
@@ -139,31 +136,30 @@ host supplies the address, it can give them a meaning:
 
 Reset the chip with `clk` low. Then, for each word of the program:
 
-1. Look up the word at the PC (0 after reset; from then on, read in step 3 of the word
-   before). For an instruction, put its 8 bits on `ui_in`; for the address after a `JMP`
-   (opcode F), put bits 2:0, 5:3, 8:6 and 11:9 on `ui_in[2:0]` in turn, one per clock.
-2. Give four clocks. The word must be on `ui_in` before the first rising edge and, for an
-   instruction, stay there until the fourth.
-3. Give four more clocks, and read `uo_out` after each rising edge: the next PC[7:0], then A
-   and the next PC[11:8], then R1 and R0, then R3 and R2. `ui_in` is free during these four,
-   so the next word can be put there as soon as the PC is known.
-4. If the instruction was `OUT p`, `STM` or `STN`, act on it with the A and the registers just
-   read.
+1. Read PC[7:0] from `uo_out` (`clk` is low, phase 0). After reset PC[11:8] is 0; from then
+   on it was read in step 3 of the word before.
+2. Look up the word at that address. For an instruction, put its 8 bits on `ui_in` and give
+   four clocks. For the address after a `JMP` (opcode F with `ui_in[3]` low), give four clocks with bits 2:0, 5:3, 8:6 and
+   11:9 on `ui_in[2:0]` in turn.
+3. After the third rising edge, while `clk` is high, the flags can be read from `uo_out`.
+   Then, with `clk` low before the fourth rising edge, read the next PC[11:8] and A.
+4. After the fourth rising edge, while `clk` is high, read R1 and R0 from `uo_out`.
+5. If the instruction was `OUT p`, `STM` or `STN`, act on it with the registers just read.
+   R3 and R2, for `STN`, are read after the first rising edge, while `clk` is high.
 
-For `IN p` or `LDM` in step 1, replace the low four bits of the instruction with the value.
+For `IN p` or `LDM` in step 2, replace the low four bits of the instruction with the value.
 For the address after `RET` or `JPX`, present the kept address or A:R1:R0.
 
 `test/fib.asm` computes the 8-bit Fibonacci numbers in R1:R0 and halts with 233.
 `test/mem.asm` fills 32 nibbles of memory, reads them back, and puts their sum on output
-ports 0 and 1. `test/ptr.asm` writes 40 nibbles through an 8-bit pointer stepped across the
-rows with a carry, counted by an 8-bit count; `test/pair.asm` does the same with `INCP` and
-`DECP`. `test/call.asm` calls subroutines two deep, copies memory through the second pointer
-and takes a computed jump. The cocotb bench in `test/` is such a host: it runs those programs
-and 30000 random words, and checks the PC, A, every register and the flags against the
-reference model after every word. `tools/microcpu.py` has the same host as a Python class.
-`host/microcpu_host.py` is the
-host for the demo board's RP2 in MicroPython, with the eight clocks of a word done by one PIO
-state machine; `host/fpga_test.py` runs the same tests with it on the FPGA breakout or the chip.
+ports 0 and 1. `test/ptr.asm` writes 40 nibbles through a pointer stepped by `INCP`, counted
+by `DECP`. `test/call.asm` calls subroutines two deep, copies memory through the second
+pointer and takes a computed jump. The cocotb bench in `test/` is such a host: it runs those
+programs and 30000 random words, and checks the PC, the flags and every register against
+the reference model after every word.
+`tools/microcpu.py` has the same host as a Python class. `host/microcpu_host.py` is the host for
+the demo board's RP2 in MicroPython, with the four clocks of a word done by one PIO state
+machine; `host/fpga_test.py` runs the same tests with it on the FPGA breakout or the chip.
 
 ## External hardware
 

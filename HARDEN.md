@@ -390,3 +390,21 @@ edge, so the router has used them all along), and whether a tile whose rows and 
 differ from the template is accepted when the precheck passes (it does, on every run above).
 If it is, the eight-clock protocol was still the right call for the host (the idle phases make
 the host trivial), but the ADPCM could go back to 16 bits.
+
+## The CPU as designed, promoted on the margin-stripe tile (2026-12-26)
+
+Ken: "Commit the MicroCPU and promote both MicroADPCM and MicroCPU as local builds", with the
+MicroCPU going back to the design as designed (mc2: four clocks a word, INCP / DECP, the flags on
+the pins, the gf180mcu chip's host protocol) and the ADPCM to its 16-bit codec (ma1, in its own
+repository). The repository is that design again: src/tt_um_pettit_microcpu.v is the gf180mcu
+RTL with every flop on the asynchronous reset (the only change mc2 was hardened with; reset
+clears every register and flag on this chip, where the gf180mcu and sky130 chips clear the PC,
+the phase and the jump state only), and tools/, test/, host/ and docs/ are the gf180mcu
+repository's with the wording for this chip; tools/microcpu.py's model knows the three chips
+("ihp" the default, `--gf`, `--sky`), the reset difference included (the random bench resets now
+and then and caught it: {R3, R2} 00 where the gf180mcu model kept 0x12). Bench: RTL 5 of 5
+(30000 random words, all 256 instructions, 359 jumps taken and 100 not, and fib / mem / call /
+ptr), gate level 5 of 5 on mc2's final/nl. `make promote RUN=runs/mc2`: local_build/ is mc2
+(GDS byte-identical), its precheck passed. The eight-clock design (r6) stays in the history
+(de3a886) should the margins be refused: it is the one that fits the template tile.
+Pending Uri's word; not pushed.

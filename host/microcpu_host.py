@@ -4,19 +4,14 @@ the RP2 on a Tiny Tapeout demo board (written on the FPGA breakout, TTDBv3,
 RP2350B: clk GPIO 16, ui_in GPIO 17..24, uo_out GPIO 33..40).
 
 One PIO state machine does a whole word of the protocol: it takes 32 bits (what
-to put on ui_in for each of the four working clocks, low byte first), gives the
-eight clocks, and returns the four bytes the chip shows a host in the idle
-clocks, as one word:
+to put on ui_in for each of the four clocks, low byte first), gives the four
+clocks, and returns the five things the chip shows a host, as two words:
 
-    bits  7:0   phase 4   the next PC[7:0]
-    bits 15:8   phase 5   A in [7:4], the next PC[11:8] in [3:0]
-    bits 23:16  phase 6   R1 in [7:4], R0 in [3:0]
-    bits 31:24  phase 7   R3 in [7:4], R2 in [3:0]
-
-(The flags, which the chip shows in phase 0 of the next word, are not read: the
-host has no use for them, and a fifth byte would not fit the FIFO word.)  After
-INCP or DECP the pair's high register is still stepping while phase 6 or 7 is
-read, so the loop steps that pair itself and ignores what the chip shows for it.
+    first   bits  7:0   phase 1, clk high   R3 in [7:4], R2 in [3:0] (as before the instruction)
+            bits 15:8   phase 3, clk high   [5] = Z, [4] = C
+            bits 23:16  phase 3, clk low    A in [7:4], the next PC[11:8] in [3:0]
+            bits 31:24  phase 0, clk high   R1 in [7:4], R0 in [3:0]
+    second  bits 31:24  phase 0, clk low    the next PC[7:0]
 
     from ttboard.boot.demoboard_detect import DemoboardDetect
     from ttboard.demoboard import DemoBoard
@@ -25,8 +20,8 @@ read, so the loop steps that pair itself and ignores what the chip shows for it.
     tt.shuttle.tt_um_pettit_microcpu.enable()
     tt.clock_project_stop(); tt.mode = RPMode.ASIC_RP_CONTROL
     import microcpu_host
-    cpu = microcpu_host.Cpu(tt)                 # a 500 kHz clock; Cpu(tt, freq, half) for others
-    print(cpu.run("/fib.rom"))
+    cpu = microcpu_host.Cpu(tt)                 # a 500 kHz clock; Cpu(tt, freq, half, late) for others
+    print(cpu.run("/fib.rom"))                  # about 150,000 words a second
     cpu.close()
 
 Cpu asks the RP2 for every word.  FastCpu does not: the PIO turns the program
@@ -35,14 +30,9 @@ entry into the PIO; LDM and STM are served the same way from a table that is
 the memory; only IN, OUT, CALL, RET and JPX reach Python, through an interrupt.  (It has
 no STN: nothing in it reads {R3, R2}.)
 
-    fast = microcpu_host.FastCpu(tt)
+    fast = microcpu_host.FastCpu(tt)            # an 11 MHz clock on a 133 MHz RP2350
     fast.load("/fib.rom")
     print(fast.run())
-
-This is the IHP chip (ttihp27a): eight clocks a word, with the gf180mcu chip's
-INCP / DECP (F0..F7 are the jumps, with an address word after them), and reset
-clears every register.  The sky130 and gf180mcu chips have a four-clock
-protocol with the clock as a data select; their host is in their repositories.
 """
 import gc
 import time
@@ -58,54 +48,88 @@ UI_PIN = 17
 UO_PIN = 33
 
 
-def _program(half):
+def _program(half, late):
     """The PIO program for a half-clock of `half` PIO cycles (2..16).
 
-    Each view is on the pins for a whole clock, from the rising edge that starts its phase (plus
-    the way from the chip to this pin: pads, the Tiny Tapeout mux or the FPGA, the PIO's input
-    synchronizer) to the next rising edge.  It is read just before that next edge, so the round
-    trip may take up to two half-clocks less a cycle: 11 cycles at half = 6, 83 ns on a 133 MHz
-    RP2350, where the breakout's round trip is 52 to 60 ns."""
+    Each of the first three bytes is on the pins for only half a clock, and the way from this
+    chip to the project and back takes time (pads, the Tiny Tapeout mux or the FPGA, and the
+    PIO's input synchronizer).  late = 0 reads a byte in the last cycle of its half-clock,
+    which is right when a half-clock is much longer than that round trip.  late = 1..half-1
+    reads it that many cycles after the half-clock has ended: the pins still show it then,
+    for as long as the round trip takes, so the clock can be faster than the round trip.
+    The last byte, PC[7:0], stays until the next word and is read when it has settled."""
     H = half
+    S = late
 
     @rp2.asm_pio(out_init=(rp2.PIO.OUT_LOW,) * 8, sideset_init=rp2.PIO.OUT_LOW,
                  out_shiftdir=rp2.PIO.SHIFT_RIGHT, in_shiftdir=rp2.PIO.SHIFT_RIGHT,
                  autopull=True, pull_thresh=32, autopush=True, push_thresh=32)
-    def word():
+    def early():
         wrap_target()
-        out(pins, 8).side(0)[H - 1]     # phase 0, clk low: the instruction.  It waits here for the next word
-        nop().side(1)[H - 1]            # the first edge takes bit 0
+        out(pins, 8).side(0)[H - 1]     # phase 0: the instruction.  It waits here, clk low, for the next word
+        nop().side(1)[H - 2]            # the first edge: phase 1
+        in_(pins, 8).side(1)            # R3, R2
         out(pins, 8).side(0)[H - 1]     # phase 1
         nop().side(1)[H - 1]
         out(pins, 8).side(0)[H - 1]     # phase 2
-        nop().side(1)[H - 1]
-        out(pins, 8).side(0)[H - 1]     # phase 3
-        nop().side(1)[H - 1]            # the fourth edge: the instruction is done, phase 4 shows PC[7:0]
-        nop().side(0)[H - 2]
-        in_(pins, 8).side(0)            # PC[7:0], just before the fifth edge
-        nop().side(1)[H - 1]            # phase 5
-        nop().side(0)[H - 2]
+        nop().side(1)[H - 2]            # the third edge: phase 3
+        in_(pins, 8).side(1)            # the flags
+        out(pins, 8).side(0)[H - 2]     # phase 3
         in_(pins, 8).side(0)            # A and PC[11:8]
-        nop().side(1)[H - 1]            # phase 6
+        nop().side(1)[H - 2]            # the fourth edge: the instruction is done
+        in_(pins, 8).side(1)            # R1, R0: the first word goes
         nop().side(0)[H - 2]
-        in_(pins, 8).side(0)            # R1, R0
-        nop().side(1)[H - 1]            # phase 7
-        nop().side(0)[H - 2]
-        in_(pins, 8).side(0)            # R3, R2: the word goes
-        nop().side(1)[H - 1]            # the eighth edge: phase 0 of the next word
+        in_(pins, 8).side(0)            # PC[7:0]
+        push().side(0)
         wrap()
 
-    return word
+    @rp2.asm_pio(out_init=(rp2.PIO.OUT_LOW,) * 8, sideset_init=rp2.PIO.OUT_LOW,
+                 out_shiftdir=rp2.PIO.SHIFT_RIGHT, in_shiftdir=rp2.PIO.SHIFT_RIGHT,
+                 autopull=True, pull_thresh=32, autopush=True, push_thresh=32)
+    def delayed():
+        wrap_target()
+        out(pins, 8).side(0)[H - 1]     # phase 0
+        nop().side(1)[H - 1]            # the first edge: phase 1, clk high: R3, R2 are on their way
+        out(pins, 8).side(0)[S - 1]     # phase 1, clk low
+        in_(pins, 8).side(0)[H - S - 1] # ... R3, R2 arrive
+        nop().side(1)[H - 1]
+        out(pins, 8).side(0)[H - 1]     # phase 2
+        nop().side(1)[H - 1]            # the third edge: phase 3, clk high: the flags are on their way
+        out(pins, 8).side(0)[S - 1]     # phase 3, clk low
+        in_(pins, 8).side(0)[H - S - 1] # ... the flags arrive
+        nop().side(1)[S - 1]            # the fourth edge
+        in_(pins, 8).side(1)[H - S - 1] # ... A and PC[11:8]
+        nop().side(0)[S - 1]
+        in_(pins, 8).side(0)[H - S - 1] # ... R1, R0: the first word goes
+        nop().side(0)[H - 1]            # PC[7:0] has all the time it needs
+        in_(pins, 8).side(0)
+        push().side(0)
+        wrap()
+
+    return delayed if late else early
+
+
+def is_gf(tt):
+    """Which MicroCPU the board carries.  The gf180mcu and IHP ones (ttgf26e, ttihp27a) have INCP and DECP on
+    the codes F8..FF, one word each; in the sky130 one (ttsky26e) those are jumps, with an address word after
+    them.  A host has to know which, to know whether an address follows.  The FPGA breakout is taken to carry
+    the gf180mcu / IHP design."""
+    try:
+        return not str(tt.shuttle.run).lower().startswith("ttsky")
+    except Exception:
+        return True
 
 
 class Cpu:
-    def __init__(self, tt, freq=2_000_000, half=2, sm_id=4):
-        """freq: of the PIO.  The project's clock is freq / (2 * half) while a word is given."""
-        assert 2 <= half <= 16
+    def __init__(self, tt, freq=2_000_000, half=2, late=0, sm_id=4, gf=None):
+        """freq: of the PIO.  The project's clock is freq / (2 * half) while a word is given.
+        gf: True for the gf180mcu / IHP MicroCPU, False for the sky130 one; None: from the board's shuttle (is_gf)."""
+        self.gf = is_gf(tt) if gf is None else bool(gf)
+        assert 2 <= half <= 16 and 0 <= late < half
         self.tt = tt
         assert sm_id == 4                           # PIO1, state machine 0: _loop has its registers
         rp2.PIO(1).gpio_base(Pin(16))               # uo_out is above GPIO 31
-        self.prog = _program(half)
+        self.prog = _program(half, late)
         self.sm = rp2.StateMachine(sm_id, self.prog, freq=freq, out_base=Pin(UI_PIN), in_base=Pin(UO_PIN), sideset_base=Pin(CLK_PIN))
         self.mem = bytearray(256)
         self.out = bytearray(10)
@@ -121,29 +145,29 @@ class Cpu:
             self.sm.get()
         self.sm.active(1)                           # it stops at the first out, clk low
         self.tt.reset_project(False)
-        self.pc = 0; self.pend = False; self.r = 0; self.a = 0; self.r32 = 0
+        self.pc = 0; self.pend = False; self.r = 0; self.a = 0; self.flags = 0
 
     def word(self, u):
-        """Eight clocks with the 32 bits u on ui_in in the first four, a byte a clock; returns the word read."""
+        """Four clocks with the 32 bits u on ui_in, a byte a clock; returns the two words read."""
         self.sm.put(u)
-        return self.sm.get()
+        return self.sm.get(), self.sm.get()
 
     def stream(self, stim, expect):
-        """Files of 4-byte words to send, and of 8 bytes a word to compare with what comes back: value and
-        mask.  Returns (words, mismatches, the first few)."""
+        """Files of 4-byte words to send, and of 16 bytes a word to compare with what comes back: value and
+        mask for the first word read, value and mask for the second.  Returns (words, mismatches, the first few)."""
         bad = 0; first = []; n = 0
         with open(stim, "rb") as fs, open(expect, "rb") as fe:
             while True:
                 s = fs.read(4)
                 if len(s) < 4:
                     break
-                e = fe.read(8)
-                x = self.word(int.from_bytes(s, "little"))
-                v = int.from_bytes(e[:4], "little"); m = int.from_bytes(e[4:], "little")
-                if (x ^ v) & m:
+                e = fe.read(16)
+                x, y = self.word(int.from_bytes(s, "little"))
+                v = int.from_bytes(e[:4], "little"); m = int.from_bytes(e[4:8], "little")
+                if ((x ^ v) & m) or ((y ^ int.from_bytes(e[8:12], "little")) & int.from_bytes(e[12:], "little")):
                     bad += 1
                     if len(first) < 5:
-                        first.append((n, "%08x" % x, "%08x" % v, "%08x" % m))
+                        first.append((n, "%08x %02x" % (x, y >> 24), "%08x" % v, "%08x" % m))
                 n += 1
         return n, bad, first
 
@@ -153,9 +177,9 @@ class Cpu:
         with open(rom_path, "rb") as f:
             rom = f.read()
         self.reset()
-        st = array("I", [0, 0, 0, 0, 0])
+        st = array("I", [0, 0, 0, 0, 1 if self.gf else 0])     # st[4] in: the chip has INCP and DECP
         _loop(rom, len(rom) // 2, self.mem, self.out, self.inp, self.stack, limit, st)
-        self.pc, self.r, self.a, self.r32 = st[0], st[1], st[2], st[3]
+        self.pc, self.r, self.a, self.flags = st[0], st[1], st[2], st[3]
         return st[4]
 
     def close(self):
@@ -168,7 +192,8 @@ def _loop(rom, n: int, mem, out, inp, stack, limit: int, st):
     """Cpu.run's loop, compiled: PIO1's state machine 0 through its registers."""
     txf = ptr32(0x50300010); rxf = ptr32(0x50300020); fstat = ptr32(0x50300004)
     r16 = ptr16(rom); m = ptr8(mem); o = ptr8(out); ip = ptr8(inp); s = ptr32(st); sk = ptr16(stack)
-    pc = 0; pend = 0; r = 0; r32 = 0; ui = 0; a = 0; x = 0; count = 0; u = 0; w = 0; sp = 0
+    pc = 0; pend = 0; r = 0; ui = 0; a = 0; x = 0; x2 = 0; count = 0; u = 0; w = 0; sp = 0
+    gf = int(s[4])                                  # the chip has INCP and DECP (F8..FF are not jumps)
     while count < limit:
         count += 1
         if pc < n:
@@ -195,37 +220,30 @@ def _loop(rom, n: int, mem, out, inp, stack, limit: int, st):
         while fstat[0] & 0x100:
             pass
         x = rxf[0]
-        npc = (x & 0xFF) | (((x >> 8) & 15) << 8)
-        a = (x >> 12) & 15
-        if pend == 0 and (ui >> 4) == 0xF and (ui & 8):     # INCP / DECP: the high register is read part-way; step the pair here
-            d = 1
-            if ui & 4:
-                d = 255
-            if ui & 2:
-                r32 = (r32 + d) & 0xFF; r = (x >> 16) & 0xFF
-            else:
-                r = (r + d) & 0xFF; r32 = (x >> 24) & 0xFF
-        else:
-            r = (x >> 16) & 0xFF; r32 = (x >> 24) & 0xFF
+        while fstat[0] & 0x100:
+            pass
+        x2 = rxf[0]
+        a = (x >> 20) & 15; r = (x >> 24) & 0xFF
+        npc = (((x >> 16) & 15) << 8) | ((x2 >> 24) & 0xFF)
         halted = 0
         if pend:
             pend = 0
         else:
             if (ui >> 4) == 9 and (ui & 15) >= 4:
                 if (ui & 15) == 15:
-                    m[r] = a                        # STM
+                    m[r] = a
                 elif (ui & 15) == 14:
-                    m[r32] = a                      # STN: {R3, R2}
+                    m[x & 0xFF] = a                 # STN: {R3, R2}
                 else:
-                    o[(ui & 15) - 4] = a            # OUT
+                    o[(ui & 15) - 4] = a
             if npc == pc:
                 halted = 1
-            if (ui >> 4) == 0xF and (ui & 8) == 0:  # a jump: its address comes next
+            if (ui >> 4) == 0xF and ((ui & 8) == 0 or gf == 0):   # a jump: its address comes next (F8..FF on gf: INCP, DECP)
                 pend = 1
         pc = npc
         if halted:
             break
-    s[0] = pc; s[1] = r; s[2] = a; s[3] = r32; s[4] = count
+    s[0] = pc; s[1] = r; s[2] = a; s[3] = (x >> 12) & 3; s[4] = count
 
 
 # ---------------------------------------------------------------------------
@@ -363,19 +381,13 @@ def _fast_programs(H, S, L, D2, G):
 
 
 class FastCpu:
-    """NOT YET PORTED to the eight-clock protocol of the IHP chip: its PIO programs below read A and
-    the PC in the clock-low halves of the four-clock protocol of the sky130 and gf180mcu chips.  The
-    port: the fetch state machine reads PC[7:0] in phase 4 and PC[11:8] in phase 5 (the table indexed
-    by {PC[7:0], PC[11:8]} then, since the low byte comes first), gives the idle clocks in a loop and
-    pushes the address after the memory cell has landed; `read` samples {R1, R0} at the end of phase
-    6, `write` A at phase 5 and {R1, R0} at phase 6, `watch` A at phase 5; the kind word becomes the
-    handler's address for `out(pc, 32)` so that the program fits in 32 instructions.  Until then
-    use Cpu."""
-
-    def __init__(self, tt, half=6, late=3, lat=3, wait=4, gap=4):
-        raise NotImplementedError("FastCpu has not been ported to the IHP chip's eight-clock protocol; use Cpu (see the class docstring)")
+    def __init__(self, tt, half=6, late=3, lat=3, wait=4, gap=4, gf=None):
+        """The PIOs run on the system clock; the project's clock is that / (2 * half) within a word.
+        late: how many PIO cycles after a half-clock its byte is read (see _program).
+        lat, wait, gap: see _fast_programs (L, D2, G)."""
         assert 5 <= half <= 8 and 2 <= late < half
         self.tt = tt
+        self.gf = is_gf(tt) if gf is None else bool(gf)     # see is_gf
         self.out = bytearray(10)
         self.inp = bytearray(15)
         self.stack = []                             # CALL's return addresses
@@ -441,7 +453,7 @@ class FastCpu:
                     kind = TRAP; which = operand - 0xF4
                 operand = 0
             else:
-                w &= 0xFF; u = w * 0x01010101; operand = w if w >> 4 == 0xF and not w & 8 else 0     # F0..F7 are jumps: an address word follows
+                w &= 0xFF; u = w * 0x01010101; operand = w if w >> 4 == 0xF and not (self.gf and w & 8) else 0     # (F8..FF on gf: INCP, DECP)
                 if w == 0xEF: kind = LDM
                 elif w == 0x9F: kind = STM
                 elif w >> 4 == 0xE or (w >> 4 == 9 and w & 15 >= 4): kind = TRAP
