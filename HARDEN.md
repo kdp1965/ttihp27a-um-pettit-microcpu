@@ -487,5 +487,9 @@ netlists are byte-identical to mc2p's, so the gate-level 5 of 5 holds. Both pass
 Both precheck PASSED on their GDS.
 The pair feeds every rail from both ends again, as the template tile does, and halves the
 (already negligible) IR drop; its real gain is two via clusters per rail instead of one. The
-same two runs on the ADPCM (ma1b, ma1c) are in that repository's HARDEN.md. Not promoted:
-Ken's call between mc2p, mc2b and mc2c.
+same two runs on the ADPCM (ma1b, ma1c) are in that repository's HARDEN.md.
+
+PROMOTED (Ken, 2026-12-26: "Promote the 1.2 um pair local hardens as the submission candidates and
+push"): `make promote RUN=runs/mc2c`; local_build/ is mc2c, the netlist byte-identical to mc2p's
+(the gate-level 5 of 5 holds), the GDS and LEF with the 1.2 um stripe pair in each margin; precheck
+passed, `check_micro_tile` OK on local_build itself; pushed.
