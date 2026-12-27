@@ -11,14 +11,6 @@ MACRO tt_um_pettit_microcpu
     DIRECTION INOUT ;
     USE GROUND ;
     PORT
-      LAYER Metal2 ;
-        RECT 1.680 3.560 2.880 64.480 ;
-    END
-    PORT
-      LAYER Metal2 ;
-        RECT 84.960 3.560 86.160 64.480 ;
-    END
-    PORT
       LAYER Metal3 ;
         RECT 2.880 25.860 83.520 27.060 ;
     END
@@ -30,14 +22,6 @@ MACRO tt_um_pettit_microcpu
   PIN VPWR
     DIRECTION INOUT ;
     USE POWER ;
-    PORT
-      LAYER Metal2 ;
-        RECT 0.240 3.560 1.440 64.480 ;
-    END
-    PORT
-      LAYER Metal2 ;
-        RECT 83.520 3.560 84.720 64.480 ;
-    END
     PORT
       LAYER Metal3 ;
         RECT 2.880 10.740 83.520 11.940 ;
@@ -215,7 +199,7 @@ MACRO tt_um_pettit_microcpu
       LAYER Metal1 ;
         RECT 0.240 3.560 86.160 64.480 ;
       LAYER Metal2 ;
-        RECT 3.255 1.955 83.145 66.505 ;
+        RECT 3.255 1.115 83.165 66.505 ;
       LAYER Metal3 ;
         RECT 3.215 66.000 85.190 66.460 ;
         RECT 3.215 62.940 85.400 66.000 ;
@@ -255,7 +239,8 @@ MACRO tt_um_pettit_microcpu
         RECT 3.215 6.240 85.400 9.300 ;
         RECT 3.215 5.520 85.190 6.240 ;
         RECT 3.215 2.460 85.400 5.520 ;
-        RECT 3.215 2.000 85.190 2.460 ;
+        RECT 3.215 1.740 85.190 2.460 ;
+        RECT 3.215 1.160 85.400 1.740 ;
       LAYER Metal3 ;
         RECT 0.480 25.860 2.880 27.060 ;
         RECT 83.520 25.860 86.160 27.060 ;
@@ -265,6 +250,11 @@ MACRO tt_um_pettit_microcpu
         RECT 83.520 10.740 85.920 11.940 ;
         RECT 0.240 40.980 2.880 42.180 ;
         RECT 83.520 40.980 85.920 42.180 ;
+      LAYER Metal2 ;
+        RECT 1.760 3.560 2.560 64.480 ;
+        RECT 85.360 3.560 86.160 64.480 ;
+        RECT 0.240 3.560 1.040 64.480 ;
+        RECT 83.840 3.560 84.640 64.480 ;
   END
 END tt_um_pettit_microcpu
 END LIBRARY

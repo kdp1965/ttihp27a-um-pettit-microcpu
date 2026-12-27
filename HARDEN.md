@@ -524,4 +524,9 @@ grew `TEMPLATE_POWER_OBS_LAYERS` (`lef_template_pins.py --obs Metal2`): the powe
 on those layers become obstructions, as the strap ends already do; the GDS is untouched, and
 without the option the step reproduces the earlier LEFs byte for byte. mc2e is mc2d re-hardened
 with it: GDS XOR 0 polygons on all 17 layers against mc2d, netlist identical, `check_micro_tile`
-OK. Precheck PASSED on its GDS. Not promoted: Ken's call between mc2c and mc2e.
+OK. Precheck PASSED on its GDS.
+
+PROMOTED (Ken, 2026-12-26: "Promote both and push"): `make promote RUN=runs/mc2e`; local_build/ is mc2e,
+the netlist byte-identical to mc2c's and mc2p's (the gate-level 5 of 5 holds), the GDS with the 0.8 um
+stripe pair at 0.72 um in each margin, the LEF with the power pins on Metal3 only; precheck passed,
+`check_micro_tile` OK on local_build itself; pushed.
