@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """flow.py [--to=Step.Id] [tag] - LibreLane's Classic flow on config_merged.json
-(configure.py) plus one project step, Tile.PlacementBlockages, right after the
-PDN: hard placement blockages over the boxes in HARD_PLACEMENT_BLOCKAGES
-(odb_blockages.py).  Unset, the step does nothing and the flow is the Classic
-one `make harden` runs.  Inside the LibreLane nix shell, PDK_ROOT set:
+(configure.py) plus two project steps: Tile.PlacementBlockages, right after the
+PDN, hard placement blockages over the boxes in HARD_PLACEMENT_BLOCKAGES
+(odb_blockages.py); Tile.TemplatePowerPins, right after Magic's LEF, the power
+pins on the pin layer trimmed to the template's strap extent TEMPLATE_POWER_PIN_X
+(lef_template_pins.py).  Unset, the steps do nothing and the flow is the
+Classic one `make harden` runs.  Inside the LibreLane nix shell, PDK_ROOT set:
 
     python3 flow.py [--to=Step.Id] tag        (make hardenpy TAG=x [OVERLAY=..] [TO=..])
 """
@@ -13,12 +15,16 @@ import sys
 from decimal import Decimal
 from typing import List, Optional
 
+from librelane.common import Path
 from librelane.config import Variable
 from librelane.flows.classic import Classic
-from librelane.steps import OpenROAD, Step
+from librelane.state import DesignFormat
+from librelane.steps import Magic, OpenROAD, Step
 from librelane.steps.odb import OdbpyStep
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import lef_template_pins  # noqa: E402
 
 
 @Step.factory.register()
@@ -47,9 +53,42 @@ class PlacementBlockages(OdbpyStep):
         return super().run(state_in, **kwargs)
 
 
+@Step.factory.register()
+class TemplatePowerPins(Step):
+    """The power pins on the pin layer trimmed to the template's strap extent
+    in x, the metal trimmed off declared an obstruction: the micro tile
+    container admits a tile only with its LEF's power pins exactly at the
+    template's straps (tt-support-tools micro_container.py check_micro_tile),
+    and Magic declares the whole labeled strap the pin."""
+
+    id = "Tile.TemplatePowerPins"
+    name = "Template Power Pins"
+    inputs = [DesignFormat.LEF]
+    outputs = [DesignFormat.LEF]
+    config_vars = [
+        Variable("TEMPLATE_POWER_PIN_X", Optional[List[Decimal]],
+                 "[x0, x1] in um: the power pins on TEMPLATE_POWER_PIN_LAYER are kept within it, what sticks out becomes an obstruction. Unset: nothing.", default=None),
+        Variable("TEMPLATE_POWER_PIN_LAYER", str, "The pin layer (the horizontal PDN layer).", default="Metal3"),
+        Variable("TEMPLATE_POWER_PIN_NETS", List[str], "The power pins.", default=["VPWR", "VGND"]),
+    ]
+
+    def run(self, state_in, **kwargs):
+        x = self.config["TEMPLATE_POWER_PIN_X"]
+        if not x:
+            return {}, {}
+        src = str(state_in[DesignFormat.LEF])
+        dst = os.path.join(self.step_dir, f"{self.config['DESIGN_NAME']}.lef")
+        cut = lef_template_pins.rewrite(src, dst, float(x[0]), float(x[1]),
+                                        self.config["TEMPLATE_POWER_PIN_LAYER"], tuple(self.config["TEMPLATE_POWER_PIN_NETS"]))
+        with open(os.path.join(self.step_dir, "trimmed.txt"), "w") as f:
+            f.write("".join(f"{a:.3f} {b:.3f} {c:.3f} {d:.3f}\n" for a, b, c, d in cut))
+        return {DesignFormat.LEF: Path(dst)}, {}
+
+
 class TileFlow(Classic):
     Steps = list(Classic.Steps)
     Steps.insert(Steps.index(OpenROAD.GeneratePDN) + 1, PlacementBlockages)
+    Steps.insert(Steps.index(Magic.WriteLEF) + 1, TemplatePowerPins)
 
 
 def main():

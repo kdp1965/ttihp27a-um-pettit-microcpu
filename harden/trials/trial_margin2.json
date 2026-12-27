@@ -5,6 +5,8 @@
   "PDN_VOFFSET": 0.3,
   "PDN_VSPACING": 0.24,
   "PDN_VPITCH": 83.38,
+  "//pins": "the LEF's Metal3 power pins kept at the template's strap extent 2.88-83.52 (the shuttle's micro_container.py check_micro_tile admits a tile only with them exactly there; Magic declares the whole strap the pin, so the strap ends in the margins become obstructions): flow.py Tile.TemplatePowerPins, lef_template_pins.py",
+  "TEMPLATE_POWER_PIN_X": [2.88, 83.52],
   "HARD_PLACEMENT_BLOCKAGES": [
     [
       0,

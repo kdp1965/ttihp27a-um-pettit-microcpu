@@ -408,3 +408,50 @@ ptr), gate level 5 of 5 on mc2's final/nl. `make promote RUN=runs/mc2`: local_bu
 (GDS byte-identical), its precheck passed. The eight-clock design (r6) stays in the history
 (de3a886) should the margins be refused: it is the one that fits the template tile.
 Pending Uri's word; not pushed.
+
+## The container's gate: the LEF's power pins (2026-12-26)
+
+Ken pasted the cmos5l entry of tt-support-tools' `micro_container.py`; the module read whole:
+`shuttle.py` runs its `check_micro_tile` on every micro tile when the shuttle is configured, and
+exits on any error. The check takes the LEF's pins on the pin layer (Metal3) and the top metal
+and demands they equal the template's exactly, to three decimals: the 18 signal pins, and the
+four Metal3 power straps as rectangles from x = the margin (6 sites, 2.88) to width - margin
+(83.52) at the PDN_H* positions. The Metal2 stripes are not compared; nothing is said about
+metal in the margins. The precheck does not run this check. Run on our builds (the tt
+submodule's module under the precheck venv, a scratch directory holding `<top>.lef` and
+`<top>.gds`): r6 OK; mc2 "pins or power stripes are not at the micro tile template positions",
+and ma1 and m6 the same way, because Magic's `lef write -hide` declares the whole labeled strap
+the pin and the margin tile's straps run from 0.48 to 85.92.
+
+The fix is a LEF step, `Tile.TemplatePowerPins` in flow.py right after `Magic.WriteLEF`
+(`lef_template_pins.py`, `TEMPLATE_POWER_PIN_X: [2.88, 83.52]` in every margin overlay): the
+Metal3 power pin rectangles are trimmed to the template's extent and the eight strap ends
+trimmed off (x 0.48-2.88 and 83.52-85.92 at each strap's y) are added to the Metal3
+obstructions. Nothing in the layout changes: the pins are where the container's Via3 land, the
+strap ends under the margin stripes are obstruction like the rest of the tile's metal. Applied
+to mc2's LEF by hand the check passed; then mc2 and the ADPCM's ma1 were re-hardened with the
+step as mc2p and ma1p: the GDS XOR against the promoted mc2 / ma1 is 0 polygons on all 17
+layers (only the library timestamp differs), the netlists are byte-identical, and the numbers
+are the same to the digit (mc2p: 4638 um2, 9752 um of wire, hold +0.072, setup +13.3 ns,
+router 288 ... 28 28 0, every signoff count 0; ma1p: 4623 um2, 6428 um, hold +0.059, setup
++22.1 ns). Precheck passed on both; `check_micro_tile` OK on both. local_build still holds mc2
+(and the ADPCM's ma1), whose LEFs the shuttle would refuse: replacing them with mc2p / ma1p
+waits for Ken's word.
+
+What the module says about the margins themselves: the container keeps `edge_clearance` 0.6 um
+of its own Metal1, Metal2 and Metal3 from the slot outline (its routing obstructions reach
+that far), and the comment calls that "the worst case (wide metal) for micro tile metal at its
+outline", so the container is built for tile metal at the edge; `slot_gap` 1.8 um (NW.b1)
+separates the two slots of a column. A slot's far edge is the container's own die edge (the
+slots sit at x = 0 and at width - 86.4), so our rails at 0.48 um and the stripe at 0.84 um
+from the edge face the neighbouring tile across the chip-level gap where the template keeps
+2.88. That, and the principle of a tile whose straps are longer than the template's, is what is
+left to ask Uri.
+
+The check by hand:
+```
+mkdir chk && cp local_build/lef/tt_um_pettit_microcpu.lef local_build/gds/tt_um_pettit_microcpu.gds chk/
+GIT_PYTHON_REFRESH=quiet GIT_PYTHON_GIT_EXECUTABLE=/opt/homebrew/bin/git \
+  <precheck venv>/bin/python -c 'import sys; sys.path.insert(0, "tt"); import micro_container as m; \
+  print(m.check_micro_tile("ihp-sg13cmos5l", "chk", "tt_um_pettit_microcpu") or "OK")'
+```
