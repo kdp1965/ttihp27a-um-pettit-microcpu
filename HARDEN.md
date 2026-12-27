@@ -460,4 +460,32 @@ PROMOTED (Ken, 2026-12-26: "promote mc2p and ma1p as the local builds"): `make p
 RUN=runs/mc2p`; local_build/ is mc2p, the mc2 layout (GDS XOR 0, netlist byte-identical, so the
 gate-level 5 of 5 holds) with the LEF whose Metal3 power pins are the template's straps and
 whose strap ends are obstructions; precheck passed, `check_micro_tile` OK on local_build
-itself. Still pending Uri's word on the margins; not pushed.
+itself. Pushed to GitHub main on Ken's word the same evening (7c48185; the gds, test, fpga and
+docs workflows all green). Still pending Uri's word on the margins.
+
+## A stripe pair in each margin (2026-12-26)
+
+Ken, looking at the GDS: both nets would fit in each 2.88 um margin without giving up any cell
+area. They do. pdngen's Via1 patch on Metal1 is centred on the stripe and no wider than it
+(`via1_2_1200_440_1_3`: 3 cuts, 1.11 um of Metal1, the rail's 0.44 um tall), so the 8 columns
+lost under the template's pairs were simply the sites the two stripes overlap, not a margin
+around them; a pair whose inner stripe ends at the row edge x 2.88 touches no site. Two
+geometries, both on mc2's recipe (density 94, the LEF pin trim), the keepout unchanged; m6b
+this morning was the first of them on r6's design:
+
+| run | stripes | Via1 cuts a crossing | wire | router | IR drop worst / avg | result |
+|---|---|---|---|---|---|---|
+| mc2p (one stripe per margin) | VPWR 0.84-2.04, VGND 83.88-85.08 | 3, one end | 9752 | 288 297 331 248 175 172 170 112 93 85 57 28 28 0 | 230 / 115 uV | clean |
+| mc2b (`trials/trial_margin2_mc2.json`) | 1.0 um at 0.24: VPWR 0.28-1.28 + VGND 1.52-2.52 left, VPWR 83.66-84.66 + VGND 84.90-85.90 right | 2, both ends | 9870 | 330 374 328 245 208 177 166 165 146 140 75 41 18 18 0 | 112 / 65 uV | CLEAN: every signoff count 0; hold +0.072; setup +13.2 ns |
+| mc2c (`trials/trial_margin3_mc2.json`) | 1.2 um at 0.24: VPWR 0.24-1.44 + VGND 1.68-2.88 left, VPWR 83.52-84.72 + VGND 84.96-86.16 right | 3, both ends | 9953 | 321 324 348 317 193 180 178 138 106 106 41 0 | 80 / 45 uV | CLEAN: every signoff count 0; hold +0.072; setup +13.3 ns |
+
+All three place the same 399 cells between x 2.88 and 83.04 (the leftmost cell on the first
+site, the rightmost ending at 83.52): no cell area given up, and the inner 1.2 um stripe flush
+with the row edge cost the router nothing it could not absorb (12 iterations, mc2p's 14). The
+netlists are byte-identical to mc2p's, so the gate-level 5 of 5 holds. Both pass
+`check_micro_tile` (the Metal3 pins are the template's; the Metal2 stripes are not compared).
+Both precheck PASSED on their GDS.
+The pair feeds every rail from both ends again, as the template tile does, and halves the
+(already negligible) IR drop; its real gain is two via clusters per rail instead of one. The
+same two runs on the ADPCM (ma1b, ma1c) are in that repository's HARDEN.md. Not promoted:
+Ken's call between mc2p, mc2b and mc2c.
