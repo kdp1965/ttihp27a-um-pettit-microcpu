@@ -16,11 +16,11 @@ MACRO tt_um_pettit_microcpu
     END
     PORT
       LAYER Metal3 ;
-        RECT 0.480 25.860 85.920 27.060 ;
+        RECT 2.880 25.860 83.520 27.060 ;
     END
     PORT
       LAYER Metal3 ;
-        RECT 0.480 56.100 85.920 57.300 ;
+        RECT 2.880 56.100 83.520 57.300 ;
     END
   END VGND
   PIN VPWR
@@ -32,11 +32,11 @@ MACRO tt_um_pettit_microcpu
     END
     PORT
       LAYER Metal3 ;
-        RECT 0.480 10.740 85.920 11.940 ;
+        RECT 2.880 10.740 83.520 11.940 ;
     END
     PORT
       LAYER Metal3 ;
-        RECT 0.480 40.980 85.920 42.180 ;
+        RECT 2.880 40.980 83.520 42.180 ;
     END
   END VPWR
   PIN clk
@@ -251,6 +251,15 @@ MACRO tt_um_pettit_microcpu
         RECT 2.735 5.520 85.190 6.240 ;
         RECT 2.735 2.460 86.065 5.520 ;
         RECT 2.735 2.000 85.190 2.460 ;
+      LAYER Metal3 ;
+        RECT 0.480 25.860 2.880 27.060 ;
+        RECT 83.520 25.860 85.920 27.060 ;
+        RECT 0.480 56.100 2.880 57.300 ;
+        RECT 83.520 56.100 85.920 57.300 ;
+        RECT 0.480 10.740 2.880 11.940 ;
+        RECT 83.520 10.740 85.920 11.940 ;
+        RECT 0.480 40.980 2.880 42.180 ;
+        RECT 83.520 40.980 85.920 42.180 ;
   END
 END tt_um_pettit_microcpu
 END LIBRARY

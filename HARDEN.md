@@ -455,3 +455,9 @@ GIT_PYTHON_REFRESH=quiet GIT_PYTHON_GIT_EXECUTABLE=/opt/homebrew/bin/git \
   <precheck venv>/bin/python -c 'import sys; sys.path.insert(0, "tt"); import micro_container as m; \
   print(m.check_micro_tile("ihp-sg13cmos5l", "chk", "tt_um_pettit_microcpu") or "OK")'
 ```
+
+PROMOTED (Ken, 2026-12-26: "promote mc2p and ma1p as the local builds"): `make promote
+RUN=runs/mc2p`; local_build/ is mc2p, the mc2 layout (GDS XOR 0, netlist byte-identical, so the
+gate-level 5 of 5 holds) with the LEF whose Metal3 power pins are the template's straps and
+whose strap ends are obstructions; precheck passed, `check_micro_tile` OK on local_build
+itself. Still pending Uri's word on the margins; not pushed.
